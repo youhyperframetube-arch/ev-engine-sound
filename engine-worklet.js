@@ -156,7 +156,11 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
       this.dc = [new DcBlocker(), new DcBlocker(), new DcBlocker()];
       this.load = 0.0;
       this.updateParameters(options.processorOptions);
-      this.port.onmessage = (event) => this.updateParameters(event.data);
+      this.bypass = false;
+      this.port.onmessage = (event) => {
+         if (event.data.bypass !== undefined) this.bypass = event.data.bypass; // a recorded engine is playing
+         else this.updateParameters(event.data);
+      };
    }
 
    // Lengths are given in samples at 44.1 kHz (as in the original project) and rescaled here.
@@ -187,6 +191,7 @@ class EngineSoundProcessor extends AudioWorkletProcessor {
    }
 
    process (inputs, outputs, parameters) {
+      if (this.bypass) return true;
       const intakeOut = outputs[0][0];
       const blockOut = outputs[1][0];
       const outletOut = outputs[2][0];

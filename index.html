@@ -76,6 +76,7 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--line
 input[type=range] { accent-color: var(--amber); }
 #log { margin: 0; max-height: 150px; overflow: auto; font: 11px/1.5 ui-monospace, monospace; color: var(--dim);
    white-space: pre-wrap; word-break: break-all; user-select: text; -webkit-user-select: text; }
+.credit { font-size: 11px; color: var(--dim); line-height: 1.5; }
 .note { font-size: 12.5px; color: var(--amber); line-height: 1.5; display: none; }
 .note.show { display: block; }
 
@@ -136,6 +137,7 @@ input[type=range] { accent-color: var(--amber); }
       </label>
       <label>음량 <input type="range" id="rngVolume" min="0" max="100" value="70"></label>
       <label class="check"><input type="checkbox" id="chkAll"> 검색 시 모든 블루투스 기기 표시</label>
+      <div class="credit">엔진 음원: Stunt Rally 3 (CryHam, CC-BY 4.0) · 합성: Antonio-R1/engine-sound-generator (MIT)</div>
       <pre id="log"></pre>
    </div>
 </details>

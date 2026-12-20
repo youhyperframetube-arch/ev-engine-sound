@@ -1,17 +1,20 @@
 import { ENGINES, Powertrain } from './powertrain.js';
 import { TeslaObdLink } from './obd.js';
+import { SamplePlayer } from './sampler.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-const settings = Object.assign({ engine: 'v6', volume: 70, showAll: false },
+const settings = Object.assign({ engine: 'b-v8', volume: 70, showAll: false },
    JSON.parse(localStorage.getItem('ev-engine-sound') || '{}'));
+if (!settings.v2) { settings.v2 = true; settings.engine = 'b-v8'; } // recorded engines became the default
+if (!ENGINES[settings.engine]) settings.engine = 'b-v8';
 const save = () => localStorage.setItem('ev-engine-sound', JSON.stringify(settings));
 
 // live vehicle state, written by the OBD link or by the demo pads
 const car = { pedal: 0, speedKph: 0, gear: 'P', lastUpdate: 0 };
 let source = 'none'; // 'none' | 'obd' | 'demo'
-const powertrain = new Powertrain(ENGINES[settings.engine] || ENGINES.v6);
+const powertrain = new Powertrain(ENGINES[settings.engine]);
 
 /* ---------------------------------------------------------------- audio */
 
@@ -24,14 +27,16 @@ const audio = {
          await ctx.audioWorklet.addModule('engine-worklet.js');
          this.node = new AudioWorkletNode(ctx, 'engine-sound-processor', {
             numberOfInputs: 0, numberOfOutputs: 3, outputChannelCount: [1, 1, 1],
-            processorOptions: powertrain.engine.synth
+            processorOptions: ENGINES.v6.synth
          });
          this.rpm = this.node.parameters.get('rpm');
          this.throttle = this.node.parameters.get('throttle');
 
          this.mix = [ctx.createGain(), ctx.createGain(), ctx.createGain()]; // intake, block, outlet
-         const sum = this.sum = ctx.createGain(); // brings the raw waveguide output to roughly +-1
-         this.mix.forEach((g, i) => { this.node.connect(g, i); g.connect(sum); });
+         const synthBus = this.synthBus = ctx.createGain(); // brings the raw waveguide output to roughly +-1
+         this.mix.forEach((g, i) => { this.node.connect(g, i); g.connect(synthBus); });
+         const sampleBus = this.sampleBus = ctx.createGain();
+         this.sampler = new SamplePlayer(ctx, sampleBus);
 
          const highpass = ctx.createBiquadFilter();
          highpass.type = 'highpass'; highpass.frequency.value = 28;
@@ -48,7 +53,9 @@ const audio = {
          this.master = ctx.createGain();
          this.master.gain.value = 0;
 
-         sum.connect(highpass).connect(body).connect(this.tone).connect(shaper)
+         synthBus.connect(body).connect(highpass);
+         sampleBus.connect(highpass);
+         highpass.connect(this.tone).connect(shaper)
             .connect(comp).connect(this.master).connect(ctx.destination);
          this.applyEngine();
       }
@@ -58,11 +65,22 @@ const audio = {
    applyEngine () {
       if (!this.node) return;
       const e = powertrain.engine;
-      this.node.port.postMessage(e.synth);
-      this.sum.gain.value = 0.16 * e.gain;
-      this.mix[0].gain.value = e.mix.intake;
-      this.mix[1].gain.value = e.mix.block;
-      this.mix[2].gain.value = e.mix.outlet;
+      if (e.samples) {
+         this.node.port.postMessage({ bypass: true });
+         this.synthBus.gain.value = 0;
+         this.sampleBus.gain.value = 0.7 * e.gain;
+         note('');
+         this.sampler.load(e.samples).catch((err) => note(err.message + ' (인터넷 연결 확인)'));
+      } else {
+         this.sampler.stop();
+         this.node.port.postMessage({ bypass: false });
+         this.node.port.postMessage(e.synth);
+         this.mix[0].gain.value = e.mix.intake;
+         this.mix[1].gain.value = e.mix.block;
+         this.mix[2].gain.value = e.mix.outlet;
+         this.sampleBus.gain.value = 0;
+         this.synthBus.gain.value = 0.16 * e.gain;
+      }
    },
 
    update () {
@@ -73,6 +91,7 @@ const audio = {
       const rev = clamp(powertrain.rpm / e.redline, 0, 1);
       this.rpm.setTargetAtTime(powertrain.rpm, t, 0.02);
       this.throttle.setTargetAtTime(load, t, 0.02);
+      this.sampler.update(powertrain.rpm, t);
       this.tone.frequency.setTargetAtTime((900 + 5200 * load + 3800 * rev) * e.tone, t, 0.05);
       const level = powertrain.running ? (0.32 + 0.68 * Math.pow(load, 0.7)) * (0.7 + 0.3 * rev) : 0;
       this.master.gain.setTargetAtTime(level * Math.pow(settings.volume / 100, 2) * 1.6, t, 0.04);
