@@ -1,0 +1,14 @@
+{
+  "name": "EV 엔진 사운드",
+  "short_name": "엔진사운드",
+  "description": "테슬라 가속 페달과 속도로 가상 엔진음을 만드는 앱",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0d10",
+  "theme_color": "#0b0d10",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

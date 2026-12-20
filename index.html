@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b0d10">
+<title>EV 엔진 사운드</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<style>
+:root {
+   --bg: #0b0d10; --panel: #14181d; --line: #252b33; --text: #e9edf2; --dim: #8a94a1;
+   --amber: #ff9f0a; --red: #ff3b30; --green: #30d158;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+   font-family: system-ui, -apple-system, "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; }
+body { display: flex; flex-direction: column; max-width: 560px; margin: 0 auto;
+   padding: max(12px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); gap: 12px;
+   user-select: none; -webkit-user-select: none; overscroll-behavior: none; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+h1 { font-size: 17px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
+.pill { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--dim);
+   padding: 6px 11px; border: 1px solid var(--line); border-radius: 99px; min-width: 0; }
+.pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #4a525d; }
+.pill[data-state=connecting] i { background: var(--amber); animation: blink 1s infinite; }
+.pill[data-state=connected] i { background: var(--amber); }
+.pill[data-state=live] i, .pill[data-state=demo] i { background: var(--green); }
+.pill[data-state=error] i { background: var(--red); }
+@keyframes blink { 50% { opacity: .25; } }
+
+.gauge { position: relative; width: 100%; aspect-ratio: 1.28; }
+.gauge canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.readout { position: absolute; left: 0; right: 0; top: 43%; text-align: center; font-variant-numeric: tabular-nums; }
+.readout .rpm { font-size: clamp(44px, 14vw, 68px); font-weight: 700; letter-spacing: -0.03em; line-height: 1; }
+.readout .unit { font-size: 12px; color: var(--dim); letter-spacing: .14em; margin-top: 4px; }
+.readout .row { display: flex; justify-content: center; gap: 26px; margin-top: 14px; }
+.readout .cell b { display: block; font-size: 26px; font-weight: 650; }
+.readout .cell small { font-size: 11px; color: var(--dim); letter-spacing: .1em; }
+
+.pedal { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center;
+   font-size: 12.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.bar { height: 8px; background: var(--panel); border-radius: 99px; overflow: hidden; }
+.bar div { height: 100%; width: 0; background: linear-gradient(90deg, var(--amber), var(--red)); border-radius: 99px; }
+
+.buttons { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+button { font: inherit; font-size: 14.5px; font-weight: 600; color: var(--text); background: var(--panel);
+   border: 1px solid var(--line); border-radius: 14px; padding: 15px 8px; cursor: pointer; touch-action: manipulation; }
+button:active { transform: scale(.98); }
+button.primary { background: var(--amber); border-color: var(--amber); color: #141005; }
+button.on { border-color: var(--green); color: var(--green); }
+button:disabled { opacity: .4; }
+
+#demo { display: none; grid-template-columns: 1fr 2fr; gap: 8px; }
+#demo.show { display: grid; }
+.pad { position: relative; height: 150px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel);
+   display: flex; align-items: flex-end; justify-content: center; padding-bottom: 12px; font-size: 13px; color: var(--dim);
+   touch-action: none; overflow: hidden; }
+.pad .fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: rgba(255,159,10,.22); }
+.pad.brake .fill { background: rgba(255,59,48,.25); }
+.pad span { position: relative; }
+.demo-side { display: grid; grid-template-rows: 1fr auto; gap: 8px; }
+.seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.seg button { padding: 9px 0; border-radius: 10px; font-size: 13px; }
+
+details { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+summary { padding: 13px 14px; font-size: 14px; font-weight: 600; cursor: pointer; list-style: none; }
+summary::after { content: "＋"; float: right; color: var(--dim); }
+details[open] summary::after { content: "－"; }
+.settings { padding: 2px 14px 14px; display: grid; gap: 14px; font-size: 13.5px; }
+.settings label { display: grid; gap: 7px; color: var(--dim); }
+.settings label.check { display: flex; align-items: center; gap: 9px; }
+select, input[type=range] { width: 100%; font: inherit; }
+select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+input[type=range] { accent-color: var(--amber); }
+#log { margin: 0; max-height: 150px; overflow: auto; font: 11px/1.5 ui-monospace, monospace; color: var(--dim);
+   white-space: pre-wrap; word-break: break-all; user-select: text; -webkit-user-select: text; }
+.note { font-size: 12.5px; color: var(--amber); line-height: 1.5; display: none; }
+.note.show { display: block; }
+
+@media (orientation: landscape) and (max-height: 520px) {
+   body { max-width: none; display: grid; grid-template-columns: 1.1fr 1fr; align-content: start; column-gap: 20px; }
+   header, .note { grid-column: 1 / -1; }
+   .gauge { grid-row: span 4; }
+}
+</style>
+</head>
+<body>
+<header>
+   <h1>EV 엔진 사운드</h1>
+   <div class="pill" id="status" data-state="idle"><i></i><span>연결 안 됨</span></div>
+</header>
+
+<div class="note" id="note"></div>
+
+<div class="gauge">
+   <canvas id="tacho"></canvas>
+   <div class="readout">
+      <div class="rpm" id="rpm">0</div>
+      <div class="unit">RPM</div>
+      <div class="row">
+         <div class="cell"><b id="gear">–</b><small>GEAR</small></div>
+         <div class="cell"><b id="speed">0</b><small>KM/H</small></div>
+      </div>
+   </div>
+</div>
+
+<div class="pedal">
+   <span>가속 페달</span>
+   <div class="bar"><div id="pedalBar"></div></div>
+   <span id="pedalPct">0%</span>
+</div>
+
+<div class="buttons">
+   <button class="primary" id="btnEngine">시동</button>
+   <button id="btnObd">OBD 연결</button>
+   <button id="btnDemo">데모 주행</button>
+</div>
+
+<div id="demo">
+   <div class="pad brake" id="padBrake"><div class="fill"></div><span>브레이크</span></div>
+   <div class="demo-side">
+      <div class="pad" id="padGas"><div class="fill"></div><span>가속 페달 · 위로 밀수록 깊게</span></div>
+      <div class="seg" id="segGear">
+         <button data-g="P">P</button><button data-g="R">R</button><button data-g="N">N</button><button data-g="D" class="on">D</button>
+      </div>
+   </div>
+</div>
+
+<details>
+   <summary>설정</summary>
+   <div class="settings">
+      <label>엔진
+         <select id="selEngine"></select>
+      </label>
+      <label>음량 <input type="range" id="rngVolume" min="0" max="100" value="70"></label>
+      <label class="check"><input type="checkbox" id="chkAll"> 검색 시 모든 블루투스 기기 표시</label>
+      <pre id="log"></pre>
+   </div>
+</details>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

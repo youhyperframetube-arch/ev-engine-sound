@@ -1,0 +1,159 @@
+// Virtual combustion powertrain: turns (accelerator pedal, road speed, P/R/N/D)
+// into engine rpm + engine load, with an automatic gearbox and torque converter.
+
+export const ENGINES = {
+   i4: {
+      name: '직렬 4기통 터보',
+      idle: 850, redline: 6800,
+      ratios: [3.72, 2.19, 1.52, 1.14, 0.91, 0.74, 0.62], finalDrive: 3.9,
+      mix: { intake: 0.55, block: 0.9, outlet: 1.0 }, tone: 1.0, gain: 1.1,
+      synth: {
+         cylinders: 4,
+         intakeWaveguideLength: 100, exhaustWaveguideLength: 100, extractorWaveguideLength: 100,
+         intakeOpenReflectionFactor: 0.01, intakeClosedReflectionFactor: 0.95,
+         exhaustOpenReflectionFactor: 0.01, exhaustClosedReflectionFactor: 0.95,
+         ignitionTime: 0.016,
+         straightPipeWaveguideLength: 128, straightPipeReflectionFactor: 0.01,
+         mufflerElementsLength: [10, 15, 20, 25], action: 0.1,
+         outletWaveguideLength: 5, outletReflectionFactor: 0.01
+      }
+   },
+   v6: {
+      name: 'V6 스포츠',
+      idle: 780, redline: 7200,
+      ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67], finalDrive: 3.15,
+      mix: { intake: 0.6, block: 1.0, outlet: 1.0 }, tone: 0.9, gain: 1.0,
+      synth: {
+         cylinders: 6,
+         intakeWaveguideLength: 120, exhaustWaveguideLength: 140, extractorWaveguideLength: 110,
+         intakeOpenReflectionFactor: 0.01, intakeClosedReflectionFactor: 0.95,
+         exhaustOpenReflectionFactor: 0.01, exhaustClosedReflectionFactor: 0.95,
+         ignitionTime: 0.02,
+         straightPipeWaveguideLength: 160, straightPipeReflectionFactor: 0.02,
+         mufflerElementsLength: [12, 18, 26, 34], action: 0.12,
+         outletWaveguideLength: 6, outletReflectionFactor: 0.01
+      }
+   },
+   v8: {
+      name: 'V8 머슬',
+      idle: 700, redline: 6400,
+      ratios: [4.7, 2.99, 2.15, 1.77, 1.52, 1.28, 1.0, 0.85, 0.69, 0.64], finalDrive: 2.85,
+      mix: { intake: 0.5, block: 1.0, outlet: 1.2 }, tone: 0.75, gain: 1.0,
+      synth: {
+         cylinders: 8, firingSpread: 0.03,
+         intakeWaveguideLength: 140, exhaustWaveguideLength: 190, extractorWaveguideLength: 150,
+         intakeOpenReflectionFactor: 0.01, intakeClosedReflectionFactor: 0.95,
+         exhaustOpenReflectionFactor: 0.01, exhaustClosedReflectionFactor: 0.95,
+         ignitionTime: 0.026,
+         straightPipeWaveguideLength: 230, straightPipeReflectionFactor: 0.03,
+         mufflerElementsLength: [18, 27, 38, 50], action: 0.16,
+         outletWaveguideLength: 8, outletReflectionFactor: 0.02
+      }
+   }
+};
+
+const TIRE_CIRCUMFERENCE = 2.08; // m, 235/45R18
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+
+export class Powertrain {
+   constructor (engine) {
+      this.setEngine(engine);
+      this.rpm = 0;
+      this.load = 0;
+      this.gear = 0;          // index into ratios
+      this.shiftTimer = 0;    // > 0 while a shift is in progress
+      this.cooldown = 0;
+      this.limiter = 0;
+      this.phase = 0;
+      this.running = false;
+      this.cranking = 0;
+      this.flare = 0;
+   }
+
+   start () { this.running = true; this.rpm = 0; this.cranking = 0.75; this.flare = 0; }
+   stop () { this.running = false; }
+
+   setEngine (engine) {
+      this.engine = engine;
+      this.gear = Math.min(this.gear || 0, engine.ratios.length - 1);
+   }
+
+   gearedRpm (speedKph, gear) {
+      const e = this.engine;
+      return Math.abs(speedKph) / 3.6 / TIRE_CIRCUMFERENCE * 60 * e.ratios[gear] * e.finalDrive;
+   }
+
+   // drive: 'P' | 'R' | 'N' | 'D'
+   update (dt, pedal, speedKph, drive) {
+      const e = this.engine;
+      pedal = clamp(pedal, 0, 1);
+      this.cooldown -= dt;
+      this.shiftTimer -= dt;
+      this.phase += dt;
+
+      if (!this.running) {
+         this.rpm += (0 - this.rpm) * Math.min(1, dt / 0.25);
+         this.load = 0;
+         return;
+      }
+
+      let target, load = pedal, tauUp, tauDown;
+
+      if (this.cranking > 0) {
+         // starter motor turning the engine over, then the first firing flare
+         this.cranking -= dt;
+         this.rpm += (240 + 30 * Math.sin(this.phase * 40) - this.rpm) * Math.min(1, dt / 0.08);
+         this.load = 0.5;
+         if (this.cranking <= 0) this.flare = 0.45;
+         return;
+      }
+
+      if (drive === 'P' || drive === 'N') {
+         // free revving
+         target = e.idle + Math.pow(pedal, 1.2) * (e.redline - e.idle);
+         tauUp = 0.16; tauDown = 0.42;
+         this.gear = 0;
+      } else {
+         if (drive === 'R') {
+            this.gear = 0;
+         } else if (this.cooldown <= 0) {
+            const upRpm = lerp(2100, e.redline - 300, Math.pow(pedal, 0.8));
+            const downRpm = lerp(1150, 3300, pedal);
+            const now = this.gearedRpm(speedKph, this.gear);
+            if (now > upRpm && this.gear < e.ratios.length - 1) {
+               this.gear++;
+               this.shiftTimer = 0.14;
+               this.cooldown = 0.45;
+            } else if (this.gear > 0 && now < downRpm &&
+                       this.gearedRpm(speedKph, this.gear - 1) < upRpm * 0.85) {
+               this.gear--;
+               this.shiftTimer = 0.0;
+               this.cooldown = 0.3;
+            }
+         }
+         // torque converter: lets the engine rev above road speed when pulling away
+         const slip = e.idle + pedal * 1700 * clamp(1 - Math.abs(speedKph) / 45, 0, 1);
+         target = Math.max(this.gearedRpm(speedKph, this.gear), slip);
+         tauUp = 0.08; tauDown = 0.11;
+         if (this.shiftTimer > 0) load *= 0.15;              // torque cut during upshift
+         if (pedal < 0.02 && Math.abs(speedKph) > 4) load = 0; // overrun / engine braking
+      }
+
+      if (this.flare > 0) { this.flare -= dt; target = Math.max(target, e.idle + 550); load = Math.max(load, 0.35); }
+
+      // rev limiter
+      if (target > e.redline) target = e.redline;
+      if (this.rpm > e.redline - 60) this.limiter = 0.07;
+      if (this.limiter > 0) { this.limiter -= dt; load = 0; target = Math.min(target, e.redline - 250); }
+
+      // idle roughness
+      if (target < e.idle + 150) {
+         target += 14 * Math.sin(this.phase * 9.1) + 9 * Math.sin(this.phase * 23.7);
+      }
+
+      const tau = target > this.rpm ? tauUp : tauDown;
+      this.rpm += (target - this.rpm) * Math.min(1, dt / tau);
+      this.load += (load - this.load) * Math.min(1, dt / 0.04);
+   }
+}
