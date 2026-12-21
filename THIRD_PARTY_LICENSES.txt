@@ -1,6 +1,10 @@
 --------------------------------------------------------------------------------
-samples/*.ogg — car engine recordings from Stunt Rally 3
-  https://github.com/stuntrally/stuntrally3 (data/sounds/engines)
-  Author: CryHam   License: CC-BY-4.0  https://creativecommons.org/licenses/by/4.0/
-  Recorded in engine-sim (https://github.com/ange-yaghi/engine-sim) at steady rpm steps.
-  Changes here: loudness-normalized and re-encoded to Ogg Vorbis.
+samples/*.ogg - engine loops, start and stop clips from the tesla-pi project
+  https://github.com/elwinchia/tesla-pi (static/sounds)   License: BSD-3-Clause
+  Copyright (c) 2022 Marc Dubois (upstream: tesla-carplay)
+  Copyright (c) 2026 Tesla-Pi contributors
+  Rendered with engine-sim by AngeTheGreat (https://github.com/ange-yaghi/engine-sim, MIT)
+  from its bundled engine scripts: each engine held at fixed speeds at full throttle,
+  light throttle and closed throttle, plus idle, start and stop.
+  Changes here: the engine and exhaust renders of each loop mixed into one file,
+  level-scaled per engine and re-encoded to Ogg Opus with wrap-around padding.

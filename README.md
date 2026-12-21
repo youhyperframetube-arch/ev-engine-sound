@@ -19,9 +19,13 @@
 - 테슬라는 표준 OBD-II PID에 응답하지 않으므로 어댑터를 CAN 모니터 모드(`STM`)로 두고
   `0x118`(가속 페달 %, P/R/N/D)과 `0x257`(차속) 프레임만 필터링해 해석합니다. (`obd.js`)
 - 가상 파워트레인이 속도·페달로부터 자동변속 기어와 엔진 rpm·부하를 계산합니다. (`powertrain.js`)
-- 엔진음은 1000rpm 간격으로 녹음된 루프를 현재 rpm에 맞춰 피치 조절·크로스페이드합니다. (`sampler.js`, `samples/`)
+- 엔진음은 엔진마다 약 17개 rpm 지점에서 만든 루프를 현재 rpm에 맞춰 피치 조절·크로스페이드합니다.
+  각 지점마다 가속(풀 스로틀)·정속(약한 스로틀)·감속(스로틀 닫힘) 루프가 따로 있어 부하에 따라 섞이고,
+  시동·정지음은 별도 클립으로 재생합니다. (`sampler.js`, `samples/`)
 
 ## 출처
 
-- 엔진 음원: [Stunt Rally 3](https://github.com/stuntrally/stuntrally3) 엔진 사운드 (CryHam, CC-BY 4.0)
+- 엔진 음원: [tesla-pi](https://github.com/elwinchia/tesla-pi) 프로젝트의 엔진 루프 (BSD-3-Clause).
+  [engine-sim](https://github.com/ange-yaghi/engine-sim) (AngeTheGreat, MIT)으로 렌더링한 것으로,
+  이 앱에서는 엔진음·배기음을 섞어 다시 인코딩했습니다.
 - CAN 신호 정의: [joshwardell/model3dbc](https://github.com/joshwardell/model3dbc)

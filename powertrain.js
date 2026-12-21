@@ -2,35 +2,61 @@
 // into engine rpm + engine load, with an automatic gearbox and torque converter.
 
 export const ENGINES = {
-   'b-v8': {
-      name: 'V8 스포츠', idle: 800, redline: 7000,
+   'v8': {
+      name: 'V8 6.2L', idle: 690, redline: 6500,
       ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67], finalDrive: 3.15,
-      samples: { prefix: 'b-v8', count: 7 }, tone: 1.0, gain: 1.0
+      start: { crank: 205, catch: 1.25, flare: 1800 },
+      samples: { prefix: 'v8', idleRpm: 690, idleLen: [6.36871, 6.36933],
+                 points: [1200, 1450, 1800, 2100, 2500, 2850, 3200, 3600, 4000, 4400, 4800, 5200, 5600, 5950, 6300] }
    },
-   'exh': {
-      name: 'V8 6.6L 핫로드', idle: 750, redline: 6500,
-      ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67], finalDrive: 3.15,
-      samples: { prefix: 'exh', count: 9 }, tone: 1.0, gain: 1.0
-   },
-   'v8f': {
-      name: 'V8 트윈터보 고회전', idle: 900, redline: 9000,
+   'f136': {
+      name: '플랫플레인 V8 4.5L', idle: 1058, redline: 9000,
       ratios: [3.9, 2.6, 1.9, 1.48, 1.2, 1.0, 0.84, 0.69], finalDrive: 3.7,
-      samples: { prefix: 'v8f', count: 10 }, tone: 1.0, gain: 1.0
+      start: { crank: 200, catch: 2.15, flare: 1580 },
+      samples: { prefix: 'f136', idleRpm: 1058, idleLen: [5.69869, 5.61335],
+                 points: [1300, 1600, 2000, 2350, 2800, 3200, 3700, 4150, 4600, 5100, 5600, 6150, 6700, 7250, 7800, 8300, 8800] }
    },
-   'v12d': {
-      name: 'V12', idle: 900, redline: 9200,
+   'lfa': {
+      name: 'V10 4.8L', idle: 901, redline: 9000,
       ratios: [3.9, 2.6, 1.9, 1.48, 1.2, 1.0, 0.84, 0.69], finalDrive: 3.7,
-      samples: { prefix: 'v12d', count: 10 }, tone: 1.0, gain: 1.0
+      start: { crank: 200, catch: 1.2, flare: 1950 },
+      samples: { prefix: 'lfa', idleRpm: 901, idleLen: [5.57081, 5.55715],
+                 points: [1300, 1600, 2000, 2350, 2800, 3200, 3700, 4150, 4600, 5100, 5600, 6150, 6700, 7250, 7800, 8300, 8800] }
    },
-   'b-i6r': {
-      name: '직렬 6기통', idle: 800, redline: 7600,
+   'gt3': {
+      name: '수평대향 6기통 4.0L', idle: 923, redline: 9000,
+      ratios: [3.9, 2.6, 1.9, 1.48, 1.2, 1.0, 0.84, 0.69], finalDrive: 3.7,
+      start: { crank: 575, catch: 1.2, flare: 3390 },
+      samples: { prefix: 'gt3', idleRpm: 923, idleLen: [4.76515, 6.59335],
+                 points: [1400, 1700, 2100, 2450, 2900, 3300, 3800, 4250, 4800, 5300, 5800, 6300, 6800, 7300, 7800, 8300, 8800] }
+   },
+   'i6': {
+      name: '직렬 6기통 3.0L', idle: 1023, redline: 6600,
       ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67], finalDrive: 3.15,
-      samples: { prefix: 'b-i6r', count: 8 }, tone: 1.0, gain: 1.0
+      start: { crank: 200, catch: 1.9, flare: 2020 },
+      samples: { prefix: 'i6', idleRpm: 1023, idleLen: [5.40644, 5.40648],
+                 points: [1300, 1500, 1700, 1950, 2200, 2500, 2800, 3150, 3500, 3850, 4200, 4600, 5000, 5350, 5700, 6050, 6400] }
    },
-   'su-ss': {
-      name: '복서 4기통 터보', idle: 850, redline: 7500,
+   'boxer': {
+      name: '복서 4기통 2.5L', idle: 750, redline: 6600,
       ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67], finalDrive: 3.45,
-      samples: { prefix: 'su-ss', count: 8 }, tone: 1.0, gain: 1.0
+      start: { crank: 505, catch: 1.05, flare: 2480 },
+      samples: { prefix: 'boxer', idleRpm: 750, idleLen: [4.65444, 5.73304],
+                 points: [1000, 1150, 1300, 1500, 1700, 1950, 2200, 2500, 2800, 3150, 3500, 3900, 4300, 4750, 5300, 5800, 6400] }
+   },
+   'i4': {
+      name: '직렬 4기통 고회전', idle: 748, redline: 8400,
+      ratios: [3.9, 2.6, 1.9, 1.48, 1.2, 1.0, 0.84, 0.69], finalDrive: 3.9,
+      start: { crank: 520, catch: 0.9, flare: 3460 },
+      samples: { prefix: 'i4', idleRpm: 748, idleLen: [4.73506, 4.57215],
+                 points: [1000, 1150, 1300, 1500, 1700, 1950, 2200, 2550, 2900, 3300, 3800, 4300, 4900, 5550, 6300, 7200, 8200] }
+   },
+   'v12': {
+      name: 'V12', idle: 1406, redline: 9000,
+      ratios: [3.9, 2.6, 1.9, 1.48, 1.2, 1.0, 0.84, 0.69], finalDrive: 3.7,
+      start: { crank: 500, catch: 1.15, flare: 3700 },
+      samples: { prefix: 'v12', idleRpm: 1406, idleLen: [5.64394, 4.90873],
+                 points: [1900, 2200, 2500, 2850, 3200, 3600, 4000, 4450, 4900, 5400, 5900, 6450, 7000, 7500, 8000, 8450, 8900] }
    },
 };
 
@@ -77,7 +103,7 @@ export class Powertrain {
       this.pedalRate = 0;     // pedal travel per second, filtered
    }
 
-   start () { this.running = true; this.rpm = 0; this.cranking = 0.75; this.flare = 0; }
+   start () { this.running = true; this.rpm = 0; this.cranking = this.engine.start.catch; this.flare = 0; }
    stop () { this.running = false; }
 
    setEngine (engine) {
@@ -124,9 +150,9 @@ export class Powertrain {
       if (this.cranking > 0) {
          // starter motor turning the engine over, then the first firing flare
          this.cranking -= dt;
-         this.rpm += (240 + 30 * Math.sin(this.phase * 40) - this.rpm) * Math.min(1, dt / 0.08);
+         this.rpm += (e.start.crank + 25 * Math.sin(this.phase * 40) - this.rpm) * Math.min(1, dt / 0.08);
          this.load = 0.5;
-         if (this.cranking <= 0) this.flare = 0.45;
+         if (this.cranking <= 0) this.flare = 0.4;
          return;
       }
 
@@ -141,11 +167,12 @@ export class Powertrain {
          if (drive === 'R') {
             this.gear = 0;
          } else {
-            const upRpm = lerp(m.upLight, e.redline * m.upFull, Math.pow(d, 1.35));
-            const downRpm = lerp(m.downLight, e.redline * m.downFull, Math.pow(d, 1.2));
+            const upLight = Math.max(m.upLight, e.idle + 420), downLight = Math.max(m.downLight, e.idle + 110);
+            const upRpm = lerp(upLight, e.redline * m.upFull, Math.pow(d, 1.35));
+            const downRpm = lerp(downLight, e.redline * m.downFull, Math.pow(d, 1.2));
             const now = this.gearedRpm(speedKph, this.gear);
             if (this.cooldown <= 0 && now > upRpm && this.gear < e.ratios.length - 1 &&
-                this.gearedRpm(speedKph, this.gear + 1) > m.downLight) {
+                this.gearedRpm(speedKph, this.gear + 1) > downLight) {
                this.gear++;
                this.shiftTimer = lerp(m.shift[0], m.shift[1], d);   // torque cut while shifting
                this.cooldown = this.shiftTimer + 0.15;
@@ -171,7 +198,7 @@ export class Powertrain {
          if (pedal < 0.02 && Math.abs(speedKph) > 4) load = 0; // overrun / engine braking
       }
 
-      if (this.flare > 0) { this.flare -= dt; target = Math.max(target, e.idle + 550); load = Math.max(load, 0.35); }
+      if (this.flare > 0) { this.flare -= dt; target = Math.max(target, e.start.flare); load = Math.max(load, 0.35); tauUp = 0.14; }
 
       // rev limiter
       if (target > e.redline) target = e.redline;
