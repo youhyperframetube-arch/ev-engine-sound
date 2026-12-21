@@ -506,7 +506,7 @@ $('rngVolume').oninput = (ev) => { settings.volume = +ev.target.value; save(); }
 $('chkAll').checked = settings.showAll;
 $('chkAll').onchange = (ev) => { settings.showAll = ev.target.checked; save(); };
 
-const HUD = { off: ['끔', 1, 1], both: ['좌우 + 상하 반전', -1, -1], vertical: ['상하 반전', 1, -1], horizontal: ['좌우 반전', -1, 1] };
+const HUD = { off: ['끔', 1, 1], vertical: ['HUD (상하 반전)', 1, -1], both: ['좌우 + 상하 반전', -1, -1], horizontal: ['좌우 반전', -1, 1] };
 const selHud = $('selHud');
 for (const [key, h] of Object.entries(HUD)) selHud.add(new Option(h[0], key));
 function applyHud () {
@@ -516,6 +516,11 @@ function applyHud () {
 }
 selHud.value = HUD[settings.hud] ? settings.hud : 'off';
 selHud.onchange = () => { settings.hud = selHud.value; save(); applyHud(); };
+// quick toggle in the top-left corner: normal <-> HUD (upside down for the windshield)
+$('btnHud').onclick = () => {
+   settings.hud = settings.hud && settings.hud !== 'off' ? 'off' : 'vertical';
+   selHud.value = settings.hud; save(); applyHud();
+};
 applyHud();
 
 const sheet = $('sheet');
