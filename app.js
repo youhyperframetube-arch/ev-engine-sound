@@ -727,27 +727,30 @@ document.addEventListener('visibilitychange', () => {
 if (!window.isSecureContext) note('블루투스 연결은 https 주소에서만 동작합니다. (데모 주행은 가능)');
 else if (!TeslaObdLink.supported) note('이 브라우저는 웹 블루투스를 지원하지 않습니다. 안드로이드 Chrome으로 열어 주세요. 데모 주행은 가능합니다.');
 
-// install to home screen
+// install to home screen: a button in the settings and one on the cluster (browser only)
 let installEvent = null;
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const installBtns = [$('btnInstall'), $('btnInstall2')];
+const showInstall = (on) => installBtns.forEach(b => { b.hidden = !on; });
 window.addEventListener('beforeinstallprompt', (ev) => {
    ev.preventDefault();
    installEvent = ev;
-   $('btnInstall').hidden = false;
+   showInstall(true);
 });
-window.addEventListener('appinstalled', () => { $('btnInstall').hidden = true; installEvent = null; });
-$('btnInstall').onclick = async () => {
+window.addEventListener('appinstalled', () => { showInstall(false); installEvent = null; note('설치되었습니다. 바탕화면의 아이콘으로 여세요.'); });
+const install = async () => {
    if (installEvent) {
       installEvent.prompt();
       const { outcome } = await installEvent.userChoice;
-      if (outcome === 'accepted') $('btnInstall').hidden = true;
+      if (outcome === 'accepted') showInstall(false);
       installEvent = null;
    } else {
-      note('Chrome 오른쪽 위 메뉴(⋮) → "홈 화면에 추가" 또는 "앱 설치"를 누르세요.');
+      note('Chrome 오른쪽 위 메뉴(⋮) → "홈 화면에 추가" → "설치"를 누르세요. 이미 설치되어 있으면 바탕화면 아이콘으로 여세요.');
    }
 };
-// show the button (with manual instructions) even before Chrome offers the prompt
-if (!standalone && window.isSecureContext) setTimeout(() => { if (!installEvent) $('btnInstall').hidden = false; }, 3000);
+installBtns.forEach(b => { b.onclick = install; });
+// in the browser, always offer it (with manual steps when Chrome gives no prompt)
+if (!standalone && window.isSecureContext) showInstall(true);
 
 if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 
