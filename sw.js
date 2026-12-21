@@ -1,5 +1,5 @@
 // Offline cache so the app keeps working in the car without a data connection.
-const CACHE = 'ev-engine-sound-v19';
+const CACHE = 'ev-engine-sound-v20';
 const FILES = ['./', 'index.html', 'app.js', 'obd.js', 'powertrain.js', 'sampler.js',
                'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
                'icon-maskable-512.png', 'apple-touch-icon.png'];

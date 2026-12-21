@@ -34,12 +34,22 @@ export const ENGINES = {
    },
 };
 
-// Shift behaviour. up/down: shift rpm at zero and full pedal (up's full-pedal value is a
-// fraction of the redline), curve: how quickly the pedal raises the upshift point,
-// cooldown: minimum seconds between shifts [after upshift, after downshift].
+// Shift behaviour of a modern 8-speed torque-converter automatic.
+// The gearbox reacts to a "drive demand" (0 = gentle, 1 = flat out) built from pedal
+// position, how fast the pedal is pressed, and the car's real acceleration.
+// Reference values (typical 8-speed automatic, petrol V8/I6):
+//   gentle driving   : upshift ~1200-1600 rpm, coast-down downshift ~850-1000 rpm
+//   half throttle    : upshift ~2500-3000 rpm
+//   full throttle    : upshift close to the redline
+//   kickdown         : drops 2-4 gears at once, revs jump to 4500-6500 rpm in ~0.3 s
+//   converter stall  : ~1100-1300 rpm gentle launch, ~2200-2600 rpm full-throttle launch
+// upLight/downLight in rpm, upFull/downFull as a fraction of the redline,
+// stall: full-demand launch rpm, decay: seconds the gearbox stays "awake" after a hard input.
 export const MODES = {
-   normal: { name: '일반 (낮은 rpm, 빠른 변속)', up: [1150, 0.5], curve: 2.0, down: [800, 1800], slip: 550, cooldown: [0.25, 0.18] },
-   sport:  { name: '스포츠 (높은 rpm)', up: [2100, 0.955], curve: 0.8, down: [1150, 3300], slip: 1700, cooldown: [0.45, 0.3] }
+   normal: { name: '일반 (부드럽게, 낮은 rpm)', upLight: 1250, upFull: 0.92, downLight: 850, downFull: 0.58,
+             stall: 2300, decay: 1.8, shift: [0.32, 0.12] },
+   sport:  { name: '스포츠 (높은 rpm)', upLight: 2100, upFull: 0.97, downLight: 1350, downFull: 0.7,
+             stall: 2700, decay: 5.0, shift: [0.2, 0.08] }
 };
 
 const TIRE_CIRCUMFERENCE = 2.08; // m, 235/45R18
@@ -60,6 +70,11 @@ export class Powertrain {
       this.running = false;
       this.cranking = 0;
       this.flare = 0;
+      this.demand = 0;        // 0 gentle .. 1 flat out (with slow release)
+      this.accel = 0;         // filtered vehicle acceleration, m/s^2
+      this.lastSpeed = null;
+      this.lastPedal = 0;
+      this.pedalRate = 0;     // pedal travel per second, filtered
    }
 
    start () { this.running = true; this.rpm = 0; this.cranking = 0.75; this.flare = 0; }
@@ -89,6 +104,21 @@ export class Powertrain {
          return;
       }
 
+      // --- driver demand: pedal, pedal speed and real acceleration ---
+      if (this.lastSpeed === null) this.lastSpeed = speedKph;
+      const aRaw = (speedKph - this.lastSpeed) / 3.6 / Math.max(dt, 1e-3);
+      this.lastSpeed = speedKph;
+      this.accel += (aRaw - this.accel) * Math.min(1, dt / 0.35);
+      const rate = (pedal - this.lastPedal) / Math.max(dt, 1e-3);
+      this.lastPedal = pedal;
+      this.pedalRate += (rate - this.pedalRate) * Math.min(1, dt / 0.08);
+      const fromPedal = Math.pow(pedal, 1.6);
+      const fromAccel = clamp((this.accel - 1.3) / 3.2, 0, 1);       // >~4.5 m/s^2 = flat out
+      const stab = this.pedalRate > 2.2 && pedal > 0.45 ? clamp(pedal + 0.25, 0, 1) : 0; // stabbing the pedal
+      const want = Math.max(fromPedal, fromAccel, stab);
+      const rise = want > this.demand;
+      this.demand += (want - this.demand) * Math.min(1, dt / (rise ? 0.12 : this.mode.decay));
+
       let target, load = pedal, tauUp, tauDown;
 
       if (this.cranking > 0) {
@@ -106,29 +136,38 @@ export class Powertrain {
          tauUp = 0.16; tauDown = 0.42;
          this.gear = 0;
       } else {
+         const m = this.mode;
+         const d = this.demand;
          if (drive === 'R') {
             this.gear = 0;
-         } else if (this.cooldown <= 0) {
-            const m = this.mode;
-            const upRpm = lerp(m.up[0], e.redline * m.up[1], Math.pow(pedal, m.curve));
-            const downRpm = lerp(m.down[0], m.down[1], pedal);
+         } else {
+            const upRpm = lerp(m.upLight, e.redline * m.upFull, Math.pow(d, 1.35));
+            const downRpm = lerp(m.downLight, e.redline * m.downFull, Math.pow(d, 1.2));
             const now = this.gearedRpm(speedKph, this.gear);
-            if (now > upRpm && this.gear < e.ratios.length - 1) {
+            if (this.cooldown <= 0 && now > upRpm && this.gear < e.ratios.length - 1 &&
+                this.gearedRpm(speedKph, this.gear + 1) > m.downLight) {
                this.gear++;
-               this.shiftTimer = 0.14;
-               this.cooldown = this.mode.cooldown[0];
-            } else if (this.gear > 0 && now < downRpm &&
-                       this.gearedRpm(speedKph, this.gear - 1) < upRpm * 0.85) {
-               this.gear--;
-               this.shiftTimer = 0.0;
-               this.cooldown = this.mode.cooldown[1];
+               this.shiftTimer = lerp(m.shift[0], m.shift[1], d);   // torque cut while shifting
+               this.cooldown = this.shiftTimer + 0.15;
+            } else if (this.gear > 0 && now < downRpm) {
+               // kickdown: drop straight to the lowest gear that stays below the upshift point
+               // (at most 3 gears, landing at or below ~62% of the redline, 1st only below 25 km/h)
+               const ceiling = Math.min(upRpm * 0.9, e.redline * 0.62);
+               const lowest = Math.abs(speedKph) < 25 ? 0 : 1;
+               let g = this.gear;
+               while (g > lowest && this.gear - g < 3 && this.gearedRpm(speedKph, g - 1) < ceiling &&
+                      this.gearedRpm(speedKph, g) < downRpm) g--;
+               if (g !== this.gear) { this.gear = g; this.shiftTimer = 0; this.cooldown = 0.35; }
             }
          }
-         // torque converter: lets the engine rev above road speed when pulling away
-         const slip = e.idle + pedal * this.mode.slip * clamp(1 - Math.abs(speedKph) / 45, 0, 1);
-         target = Math.max(this.gearedRpm(speedKph, this.gear), slip);
-         tauUp = 0.08; tauDown = 0.11;
-         if (this.shiftTimer > 0) load *= 0.15;              // torque cut during upshift
+         // torque converter: gentle pull-away barely above idle, flat out flares to stall speed
+         const stall = e.idle + (Math.min(m.stall, e.redline * 0.45) - e.idle) * Math.pow(d, 1.3);
+         const slip = lerp(e.idle, stall, clamp(1 - Math.abs(speedKph) / 35, 0, 1));
+         target = Math.max(this.gearedRpm(speedKph, this.gear), d > 0.02 || pedal > 0.02 ? slip : e.idle);
+         tauUp = lerp(0.45, 0.07, Math.pow(d, 0.7));        // calm drivers rev slowly
+         tauDown = this.shiftTimer > 0 ? 0.09 : 0.14;
+         load = Math.max(pedal, d * 0.9);
+         if (this.shiftTimer > 0) load *= 0.2;               // torque cut during upshift
          if (pedal < 0.02 && Math.abs(speedKph) > 4) load = 0; // overrun / engine braking
       }
 
