@@ -366,7 +366,8 @@ function drawRoad (cx, y0, y1, s) {
    const now = performance.now();
    const dt = Math.min(0.1, (now - lastRoad) / 1000); lastRoad = now;
    roadPhase = (roadPhase + dt * car.speedKph / 40) % 1;
-   const moving = car.speedKph > 1 && source !== 'none';
+   // show the car once it is in drive or reverse, or moving
+   const moving = source !== 'none' && (car.speedKph > 1 || car.gear === 'D' || car.gear === 'R');
    carShow += ((moving ? 1 : 0) - carShow) * Math.min(1, dt * 4);
 
    const top = 12 * s, bot = 92 * s;                 // half widths at the horizon / at the bottom
