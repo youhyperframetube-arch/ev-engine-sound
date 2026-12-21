@@ -13,7 +13,7 @@ const save = () => localStorage.setItem('ev-engine-sound', JSON.stringify(settin
 
 // live vehicle state, written by the OBD link or by the demo pads
 const car = { pedal: 0, speedKph: 0, gear: 'P', lastUpdate: 0,
-              odometerKm: null, rangeKm: null, soc: null, battTempC: null };
+              odometerKm: null, rangeKm: null, soc: null, battTempC: null, autopilot: false };
 let source = 'none'; // 'none' | 'obd' | 'demo'
 const powertrain = new Powertrain(ENGINES[settings.engine]);
 powertrain.mode = MODES[settings.mode] || MODES.normal;
@@ -96,7 +96,7 @@ const link = new TeslaObdLink({
       if (d.pedal !== undefined) car.pedal = d.pedal;
       if (d.speedKph !== undefined) car.speedKph = Math.max(0, Math.abs(d.speedKph) < 0.3 ? 0 : d.speedKph);
       if (d.gear) car.gear = d.gear;
-      for (const k of ['odometerKm', 'rangeKm', 'soc', 'battTempC']) if (d[k] !== undefined) car[k] = d[k];
+      for (const k of ['odometerKm', 'rangeKm', 'soc', 'battTempC', 'autopilot']) if (d[k] !== undefined) car[k] = d[k];
       if (d.odometerKm !== undefined) {
          if (settings.tripStart == null || d.odometerKm < settings.tripStart) { settings.tripStart = d.odometerKm; save(); }
       }
@@ -146,7 +146,7 @@ function setDemo (on) {
    $('demo').classList.toggle('show', on);
    $('btnDemo').classList.toggle('on', on);
    if (on) { setStatus('demo', '데모 주행'); car.gear = 'D'; car.speedKph = 0; markGear(); }
-   else if (source === 'none') { setStatus('idle', '연결 안 됨'); car.pedal = 0; car.speedKph = 0; car.gear = 'P'; }
+   else if (source === 'none') { setStatus('idle', '연결 안 됨'); car.pedal = 0; car.speedKph = 0; car.gear = 'P'; car.autopilot = false; $('btnAp').classList.remove('on'); }
 }
 
 function bindPad (el, key) {
@@ -221,7 +221,7 @@ function tick () {
    if (source === 'demo') demoStep(dt);
    if (car.odometerKm == null) tripKm += car.speedKph * dt / 3600; // demo: count locally
    // stale data: never leave the engine screaming if the link drops
-   if (source === 'obd' && now - car.lastUpdate > 1500) car.pedal = 0;
+   if (source === 'obd' && now - car.lastUpdate > 1500) { car.pedal = 0; car.autopilot = false; }
    powertrain.update(dt, car.pedal, car.speedKph, source === 'none' ? 'P' : car.gear);
    audio.update();
 }
@@ -359,6 +359,109 @@ function sideGauge ({ cx, cy, r, from, to, ccw, value, marks, warnBelow, warnAbo
    }
 }
 
+// road in the centre column: lane lines that scroll with speed, a rainbow road while
+// Autopilot is steering, and the car seen from behind once it is moving
+let roadPhase = 0, lastRoad = performance.now(), carShow = 0;
+function drawRoad (cx, y0, y1, s) {
+   const now = performance.now();
+   const dt = Math.min(0.1, (now - lastRoad) / 1000); lastRoad = now;
+   roadPhase = (roadPhase + dt * car.speedKph / 40) % 1;
+   const moving = car.speedKph > 1 && source !== 'none';
+   carShow += ((moving ? 1 : 0) - carShow) * Math.min(1, dt * 4);
+
+   const top = 12 * s, bot = 92 * s;                 // half widths at the horizon / at the bottom
+   const P = (t) => t * t;                           // perspective: rows bunch up near the horizon
+   const yAt = (t) => y0 + (y1 - y0) * P(t);
+   const wAt = (t) => top + (bot - top) * P(t);
+
+   if (car.autopilot) {
+      // rainbow road
+      const rows = 26;
+      for (let i = 0; i < rows; i++) {
+         const ta = i / rows, tb = (i + 1) / rows;
+         const hue = (i * 22 - now * 0.15) % 360;
+         g.fillStyle = `hsla(${hue < 0 ? hue + 360 : hue}, 95%, 58%, ${0.25 + 0.5 * tb})`;
+         g.beginPath();
+         g.moveTo(cx - wAt(ta), yAt(ta)); g.lineTo(cx + wAt(ta), yAt(ta));
+         g.lineTo(cx + wAt(tb), yAt(tb)); g.lineTo(cx - wAt(tb), yAt(tb));
+         g.closePath(); g.fill();
+      }
+      g.save(); g.shadowColor = 'rgba(255,255,255,.8)'; g.shadowBlur = 8 * s;
+      g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2 * s;
+      g.beginPath();
+      g.moveTo(cx - wAt(0), yAt(0)); g.lineTo(cx - wAt(1), yAt(1));
+      g.moveTo(cx + wAt(0), yAt(0)); g.lineTo(cx + wAt(1), yAt(1));
+      g.stroke(); g.restore();
+   } else {
+      g.strokeStyle = 'rgba(255,60,30,.38)'; g.lineWidth = 1.5 * s;
+      g.beginPath();
+      g.moveTo(cx - wAt(0), yAt(0)); g.lineTo(cx - wAt(1), yAt(1));
+      g.moveTo(cx + wAt(0), yAt(0)); g.lineTo(cx + wAt(1), yAt(1));
+      g.stroke();
+   }
+   // centre dashes scrolling towards the driver
+   g.fillStyle = car.autopilot ? 'rgba(255,255,255,.7)' : 'rgba(255,90,50,.45)';
+   for (let k = 0; k < 6; k++) {
+      const ta = (k + roadPhase) / 6, tb = ta + 0.07;
+      if (tb > 1) continue;
+      const wa = 0.9 * s + 2.2 * s * P(ta), wb = 0.9 * s + 2.2 * s * P(tb);
+      g.beginPath();
+      g.moveTo(cx - wa, yAt(ta)); g.lineTo(cx + wa, yAt(ta));
+      g.lineTo(cx + wb, yAt(tb)); g.lineTo(cx - wb, yAt(tb)); g.closePath(); g.fill();
+   }
+
+   if (carShow > 0.02) drawCar(cx, yAt(0.78), 46 * s, carShow);
+}
+
+// generic red electric sedan seen from behind (original drawing, no brand marks)
+function drawCar (cx, cy, w, alpha) {
+   const h = w * 0.62;
+   const bob = Math.sin(performance.now() / 140) * 0.012 * w * Math.min(1, car.speedKph / 30);
+   g.save();
+   g.globalAlpha = alpha;
+   g.translate(cx, cy + bob);
+   // shadow
+   const sh = g.createRadialGradient(0, h * 0.5, 0, 0, h * 0.5, w * 0.75);
+   sh.addColorStop(0, 'rgba(0,0,0,.75)'); sh.addColorStop(1, 'rgba(0,0,0,0)');
+   g.fillStyle = sh; g.fillRect(-w, h * 0.2, w * 2, h * 0.7);
+   // tyres
+   g.fillStyle = '#0b0b0c';
+   g.beginPath(); g.roundRect(-w * 0.5, h * 0.18, w * 0.17, h * 0.34, w * 0.04); g.fill();
+   g.beginPath(); g.roundRect(w * 0.33, h * 0.18, w * 0.17, h * 0.34, w * 0.04); g.fill();
+   // body
+   const body = g.createLinearGradient(0, -h * 0.55, 0, h * 0.45);
+   body.addColorStop(0, '#ff5a5f'); body.addColorStop(0.45, '#d4161f'); body.addColorStop(1, '#5c060b');
+   g.fillStyle = body;
+   g.beginPath();
+   g.moveTo(-w * 0.3, -h * 0.55);
+   g.quadraticCurveTo(0, -h * 0.66, w * 0.3, -h * 0.55);    // roof
+   g.quadraticCurveTo(w * 0.42, -h * 0.2, w * 0.5, -h * 0.05); // rear pillar to hip
+   g.quadraticCurveTo(w * 0.55, h * 0.1, w * 0.5, h * 0.33);
+   g.lineTo(-w * 0.5, h * 0.33);
+   g.quadraticCurveTo(-w * 0.55, h * 0.1, -w * 0.5, -h * 0.05);
+   g.quadraticCurveTo(-w * 0.42, -h * 0.2, -w * 0.3, -h * 0.55);
+   g.closePath(); g.fill();
+   // rear glass
+   const glass = g.createLinearGradient(0, -h * 0.55, 0, -h * 0.12);
+   glass.addColorStop(0, '#2a2f38'); glass.addColorStop(1, '#090a0d');
+   g.fillStyle = glass;
+   g.beginPath();
+   g.moveTo(-w * 0.25, -h * 0.5);
+   g.quadraticCurveTo(0, -h * 0.58, w * 0.25, -h * 0.5);
+   g.lineTo(w * 0.36, -h * 0.14); g.lineTo(-w * 0.36, -h * 0.14);
+   g.closePath(); g.fill();
+   // tail lights
+   g.save(); g.shadowColor = '#ff2a1a'; g.shadowBlur = w * 0.18 * (0.6 + 0.4 * (car.pedal < 0.02 ? 1 : 0.5));
+   g.fillStyle = '#ff3b24';
+   g.beginPath(); g.roundRect(-w * 0.48, -h * 0.06, w * 0.24, h * 0.07, h * 0.03); g.fill();
+   g.beginPath(); g.roundRect(w * 0.24, -h * 0.06, w * 0.24, h * 0.07, h * 0.03); g.fill();
+   g.restore();
+   // bumper line
+   g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = w * 0.015;
+   g.beginPath(); g.moveTo(-w * 0.44, h * 0.2); g.lineTo(w * 0.44, h * 0.2); g.stroke();
+   g.restore();
+}
+
 function draw () {
    requestAnimationFrame(draw);
    const dpr = Math.min(3, window.devicePixelRatio || 1);
@@ -451,12 +554,7 @@ function draw () {
    g.fillStyle = '#7d848e'; g.font = `600 ${Math.round(13 * s)}px system-ui, sans-serif`; g.textAlign = 'left';
    g.fillText(source === 'obd' ? 'OBD' : source === 'demo' ? 'DEMO' : 'OFF', cx - 24 * s, oy + bh * 0.58);
 
-   // perspective road lines
-   g.strokeStyle = 'rgba(255,60,30,.35)'; g.lineWidth = 1.5 * s;
-   g.beginPath();
-   g.moveTo(cx - 14 * s, oy + bh * 0.66); g.lineTo(cx - 70 * s, oy + bh * 0.9);
-   g.moveTo(cx + 14 * s, oy + bh * 0.66); g.lineTo(cx + 70 * s, oy + bh * 0.9);
-   g.stroke();
+   drawRoad(cx, oy + bh * 0.63, oy + bh * 0.93, s);
 
    // odometer strip
    g.textAlign = 'center'; g.fillStyle = '#7d848e'; g.font = `600 ${Math.round(13 * s)}px system-ui, sans-serif`;
@@ -552,7 +650,10 @@ $('btnDemo').onclick = async () => {
 };
 bindPad($('padGas'), 'gas');
 bindPad($('padBrake'), 'brake');
-$('segGear').onclick = (ev) => { if (ev.target.dataset.g) { car.gear = ev.target.dataset.g; markGear(); } };
+$('segGear').onclick = (ev) => {
+   if (ev.target.id === 'btnAp') { car.autopilot = !car.autopilot; ev.target.classList.toggle('on', car.autopilot); return; }
+   if (ev.target.dataset.g) { car.gear = ev.target.dataset.g; markGear(); }
+};
 
 document.addEventListener('visibilitychange', () => {
    if (document.visibilityState === 'visible' && powertrain.running) {

@@ -5,7 +5,7 @@
 // CAN monitor mode and the two frames we need are filtered out:
 //   0x118 DI_systemStatus : DI_accelPedalPos (byte 4, 0.4 %/bit), DI_gear (bits 21..23)
 //   0x257 DI_speed        : DI_vehicleSpeed (bits 12..23, 0.08 kph/bit, -40 offset)
-//   0x3B6 odometer, 0x33A UI range + state of charge, 0x312 battery pack temperature
+//   0x399 Autopilot state, 0x3B6 odometer, 0x33A UI range + state of charge, 0x312 battery pack temperature
 // Signal layout from https://github.com/joshwardell/model3dbc
 
 const SERVICES = [
@@ -134,7 +134,7 @@ export class TeslaObdLink {
       if (stn) {
          await this.cmd('STFAC');
          let ok = true;
-         for (const id of ['118', '257', '3B6', '33A', '312']) {
+         for (const id of ['118', '257', '3B6', '33A', '312', '399']) {
             let r = (await this.cmd(`STFPA ${id},7FF`)).join('');
             if (r.includes('?')) r = (await this.cmd(`STFAP ${id},7FF`)).join('');
             if (r.includes('?')) ok = false;
@@ -238,6 +238,10 @@ export class TeslaObdLink {
          // BMSmaxPackTemperature: bits 53..61, 0.25 C, -25 offset
          const raw = (b[6] >> 5) | ((b[7] & 0x3f) << 3);
          this._emit({ battTempC: raw * 0.25 - 25 });
+      } else if (id === 0x399 && b.length >= 1) {
+         // DAS_autopilotState (bits 0..3): 3 ACTIVE_NOMINAL, 4 ACTIVE_RESTRICTED, 5 ACTIVE_NAV
+         const st = b[0] & 0x0f;
+         this._emit({ autopilot: st >= 3 && st <= 5 });
       } else if (id === 0x257 && b.length >= 3) {
          const raw = (b[1] >> 4) | (b[2] << 4);
          if (raw !== 0xfff) this._emit({ speedKph: raw * 0.08 - 40 });
