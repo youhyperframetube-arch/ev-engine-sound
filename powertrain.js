@@ -38,7 +38,7 @@ export const ENGINES = {
 // fraction of the redline), curve: how quickly the pedal raises the upshift point,
 // cooldown: minimum seconds between shifts [after upshift, after downshift].
 export const MODES = {
-   normal: { name: '일반 (낮은 rpm, 빠른 변속)', up: [1500, 0.62], curve: 1.3, down: [900, 2200], slip: 1100, cooldown: [0.25, 0.18] },
+   normal: { name: '일반 (낮은 rpm, 빠른 변속)', up: [1250, 0.5], curve: 1.5, down: [850, 1800], slip: 650, cooldown: [0.25, 0.18] },
    sport:  { name: '스포츠 (높은 rpm)', up: [2100, 0.955], curve: 0.8, down: [1150, 3300], slip: 1700, cooldown: [0.45, 0.3] }
 };
 
