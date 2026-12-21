@@ -5,27 +5,27 @@ export const ENGINES = {
    // --- recorded engines (sample sets, see sampler.js) ---
    'b-v8': {
       name: 'V8 스포츠', idle: 800, redline: 7000,
-      ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67], finalDrive: 3.15,
+      ratios: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69], finalDrive: 3.42,
       samples: { prefix: 'b-v8', count: 7 }, tone: 1.0, gain: 1.0
    },
    'exh': {
       name: 'V8 6.6L 핫로드', idle: 750, redline: 6500,
-      ratios: [4.7, 2.99, 2.15, 1.77, 1.52, 1.28, 1.0, 0.85, 0.69, 0.64], finalDrive: 2.85,
+      ratios: [4.03, 2.36, 1.53, 1.15, 0.85, 0.67], finalDrive: 3.42,
       samples: { prefix: 'exh', count: 9 }, tone: 1.0, gain: 1.0
    },
    'v8f': {
       name: 'V8 트윈터보 고회전', idle: 900, redline: 9000,
-      ratios: [3.08, 2.19, 1.63, 1.29, 1.03, 0.84, 0.69], finalDrive: 4.44,
+      ratios: [3.08, 2.19, 1.63, 1.29, 1.03, 0.84], finalDrive: 4.44,
       samples: { prefix: 'v8f', count: 10 }, tone: 1.0, gain: 1.0
    },
    'v12d': {
       name: 'V12', idle: 900, redline: 9200,
-      ratios: [3.08, 2.19, 1.63, 1.29, 1.03, 0.84, 0.69], finalDrive: 4.44,
+      ratios: [3.08, 2.19, 1.63, 1.29, 1.03, 0.84], finalDrive: 4.44,
       samples: { prefix: 'v12d', count: 10 }, tone: 1.0, gain: 1.0
    },
    'b-i6r': {
       name: '직렬 6기통', idle: 800, redline: 7600,
-      ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67], finalDrive: 3.15,
+      ratios: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69], finalDrive: 3.42,
       samples: { prefix: 'b-i6r', count: 8 }, tone: 1.0, gain: 1.0
    },
    'su-ss': {
@@ -37,7 +37,7 @@ export const ENGINES = {
    i4: {
       name: '직렬 4기통 터보 (합성)',
       idle: 850, redline: 6800,
-      ratios: [3.72, 2.19, 1.52, 1.14, 0.91, 0.74, 0.62], finalDrive: 3.9,
+      ratios: [3.72, 2.19, 1.52, 1.14, 0.87, 0.69], finalDrive: 3.9,
       mix: { intake: 0.55, block: 0.9, outlet: 1.0 }, tone: 1.0, gain: 1.1,
       synth: {
          cylinders: 4,
@@ -53,7 +53,7 @@ export const ENGINES = {
    v6: {
       name: 'V6 스포츠 (합성)',
       idle: 780, redline: 7200,
-      ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67], finalDrive: 3.15,
+      ratios: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69], finalDrive: 3.42,
       mix: { intake: 0.6, block: 1.0, outlet: 1.0 }, tone: 0.9, gain: 1.0,
       synth: {
          cylinders: 6,
@@ -69,7 +69,7 @@ export const ENGINES = {
    v8: {
       name: 'V8 머슬 (합성)',
       idle: 700, redline: 6400,
-      ratios: [4.7, 2.99, 2.15, 1.77, 1.52, 1.28, 1.0, 0.85, 0.69, 0.64], finalDrive: 2.85,
+      ratios: [4.03, 2.36, 1.53, 1.15, 0.85, 0.67], finalDrive: 3.42,
       mix: { intake: 0.5, block: 1.0, outlet: 1.2 }, tone: 0.75, gain: 1.0,
       synth: {
          cylinders: 8, firingSpread: 0.03,
