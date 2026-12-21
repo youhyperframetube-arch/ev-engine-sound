@@ -7,4 +7,4 @@ samples/*.ogg - engine loops, start and stop clips from the tesla-pi project
   from its bundled engine scripts: each engine held at fixed speeds at full throttle,
   light throttle and closed throttle, plus idle, start and stop.
   Changes here: the engine and exhaust renders of each loop mixed into one file,
-  level-scaled per engine and re-encoded to Ogg Opus with wrap-around padding.
+  level-scaled per engine and re-encoded to Ogg Vorbis with wrap-around padding.

@@ -37,10 +37,16 @@ export class SamplePlayer {
       this.starting = 0;                 // context time the start clip ends, 0 = not starting
    }
 
+   // one file; a second try on failure, then null so one bad file cannot silence the engine
    async _get (name) {
-      const r = await fetch(`samples/${name}.ogg`);
-      if (!r.ok) throw new Error('엔진 음원을 받지 못했습니다');
-      return this.ctx.decodeAudioData(await r.arrayBuffer());
+      for (let attempt = 0; attempt < 2; attempt++) {
+         try {
+            const r = await fetch(`samples/${name}.ogg`);
+            if (!r.ok) throw new Error(r.status);
+            return await this.ctx.decodeAudioData(await r.arrayBuffer());
+         } catch (e) { this.lastError = `${name}: ${e.message || e}`; }
+      }
+      return null;
    }
 
    // set: { prefix, points: [rpm...], idleRpm, idleLen: [seconds, seconds] }
@@ -55,14 +61,18 @@ export class SamplePlayer {
          const len = Math.max(1, Math.round(4 / cycle)) * cycle;
          for (const layer of ['on', 'part', 'off']) defs.push({ name: `${layer}-${rpm}`, rpm, layer, len });
       }
+      this.lastError = '';
       const [buffers, start, stop] = await Promise.all([
          Promise.all(defs.map(d => this._get(`${set.prefix}-${d.name}`))),
-         this._get(`${set.prefix}-start`).catch(() => null),
-         this._get(`${set.prefix}-stop`).catch(() => null)
+         this._get(`${set.prefix}-start`),
+         this._get(`${set.prefix}-stop`)
       ]);
       if (token !== this.token) return;   // a newer engine was selected meanwhile
       this._silence();
-      this.voices = defs.map((d, i) => ({ ...d, buffer: buffers[i], src: null, gain: null, idleAt: 0 }));
+      this.voices = defs.map((d, i) => ({ ...d, buffer: buffers[i], src: null, gain: null, idleAt: 0 }))
+         .filter(v => v.buffer);
+      const missing = defs.length - this.voices.length;
+      if (missing) throw new Error(`엔진 음원 ${missing}개를 받지 못했습니다 (${this.lastError})`);
       this.grid = [set.idleRpm, ...set.points];
       this.clips = { start, stop };
    }
