@@ -1,6 +1,6 @@
-import { ENGINES, MODES, Powertrain } from './powertrain.js?v=23';
-import { TeslaObdLink } from './obd.js?v=23';
-import { SamplePlayer } from './sampler.js?v=23';
+import { ENGINES, MODES, Powertrain } from './powertrain.js?v=24';
+import { TeslaObdLink } from './obd.js?v=24';
+import { SamplePlayer } from './sampler.js?v=24';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -42,9 +42,12 @@ const audio = {
          comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = 0.004; comp.release.value = 0.12;
          this.master = ctx.createGain();
          this.master.gain.value = 0;
+         const limiter = ctx.createDynamicsCompressor();   // keeps the louder output from clipping
+         limiter.threshold.value = -4; limiter.knee.value = 3; limiter.ratio.value = 20;
+         limiter.attack.value = 0.002; limiter.release.value = 0.08;
 
          sampleBus.connect(highpass).connect(this.tone).connect(this.drive).connect(shaper)
-            .connect(comp).connect(this.master).connect(ctx.destination);
+            .connect(comp).connect(this.master).connect(limiter).connect(ctx.destination);
          this.applyEngine();
       }
       await this.ctx.resume();
@@ -72,7 +75,7 @@ const audio = {
       this.tone.frequency.setTargetAtTime((420 + 6800 * rr + 1400 * load * Math.sqrt(r)) * e.tone, t, 0.06);
       this.drive.gain.setTargetAtTime(0.35 + 1.4 * rr * (0.4 + 0.6 * load), t, 0.06);
       const level = powertrain.running ? 0.12 + 0.88 * rr * (0.45 + 0.55 * load) + 0.07 * load : 0;
-      this.master.gain.setTargetAtTime(level * Math.pow(settings.volume / 100, 2) * 1.6, t, 0.04);
+      this.master.gain.setTargetAtTime(level * Math.pow(settings.volume / 100, 2) * 4.5, t, 0.04);
    }
 };
 
