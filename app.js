@@ -1,13 +1,14 @@
-import { ENGINES, MODES, Powertrain } from './powertrain.js?v=22';
-import { TeslaObdLink } from './obd.js?v=22';
-import { SamplePlayer } from './sampler.js?v=22';
+import { ENGINES, MODES, Powertrain } from './powertrain.js?v=23';
+import { TeslaObdLink } from './obd.js?v=23';
+import { SamplePlayer } from './sampler.js?v=23';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-const settings = Object.assign({ engine: 'v8', mode: 'normal', volume: 70, showAll: false },
+const settings = Object.assign({ engine: 'b-v8', mode: 'normal', volume: 70, showAll: false },
    JSON.parse(localStorage.getItem('ev-engine-sound') || '{}'));
-if (!ENGINES[settings.engine]) settings.engine = 'v8';
+if (!settings.v2) { settings.v2 = true; settings.engine = 'b-v8'; } // recorded engines became the default
+if (!ENGINES[settings.engine]) settings.engine = 'b-v8';
 const save = () => localStorage.setItem('ev-engine-sound', JSON.stringify(settings));
 
 // live vehicle state, written by the OBD link or by the demo pads
@@ -52,17 +53,9 @@ const audio = {
    applyEngine () {
       if (!this.ctx) return;
       const e = powertrain.engine;
-      this.sampleBus.gain.value = 0.7;
-      note('엔진 음원 불러오는 중…');
-      this.ready = this.sampler.load(e.samples)
-         .then(() => note(''), (err) => note(err.message + ' (인터넷 연결 확인)'));
-   },
-
-   engineStarted () { if (this.sampler) this.sampler.playStart(); },
-   engineStopped () {
-      if (!this.sampler) return;
-      this.sampler.playStop();
-      this.stopUntil = this.ctx.currentTime + 1.8;   // let the stop clip ring out
+      this.sampleBus.gain.value = 0.7 * e.gain;
+      note('');
+      this.sampler.load(e.samples).catch((err) => note(err.message + ' (인터넷 연결 확인)'));
    },
 
    update () {
@@ -70,18 +63,15 @@ const audio = {
       const t = this.ctx.currentTime;
       const e = powertrain.engine;
       const load = powertrain.load;
-      const moving = Math.abs(car.speedKph) > 2;
-      // which throttle layer: 0 overrun, 1 light throttle, 2 full throttle
-      const place = load < 0.04 ? load / 0.04 : 1 + clamp((load - 0.12) / 0.38, 0, 1);
-      this.sampler.update(Math.max(powertrain.rpm, 150), place, t,
-         !(powertrain.cranking > 0) && (car.pedal > 0.03 || moving));
-      // The loops already carry how loud and bright each rpm and throttle state is. On top,
-      // the cabin: dark and quiet low in the revs, opening up as the engine climbs.
+      const rev = clamp(powertrain.rpm / e.redline, 0, 1);
+      this.sampler.update(powertrain.rpm, t);
+      // Loudness and brightness follow rpm first, like a real car: quiet and dark at idle and
+      // when pulling away, opening up only as the revs climb. Load adds some on top.
       const r = clamp((powertrain.rpm - e.idle) / (e.redline - e.idle), 0, 1);
-      this.tone.frequency.setTargetAtTime(1000 + 7000 * Math.pow(r, 1.4) + 1500 * load, t, 0.06);
-      this.drive.gain.setTargetAtTime(0.45 + 0.6 * r * load, t, 0.06);
-      const on = powertrain.running || t < (this.stopUntil || 0);
-      const level = on ? Math.pow(0.3, 1 - Math.pow(r, 0.8)) : 0;
+      const rr = Math.pow(r, 1.7);
+      this.tone.frequency.setTargetAtTime((420 + 6800 * rr + 1400 * load * Math.sqrt(r)) * e.tone, t, 0.06);
+      this.drive.gain.setTargetAtTime(0.35 + 1.4 * rr * (0.4 + 0.6 * load), t, 0.06);
+      const level = powertrain.running ? 0.12 + 0.88 * rr * (0.45 + 0.55 * load) + 0.07 * load : 0;
       this.master.gain.setTargetAtTime(level * Math.pow(settings.volume / 100, 2) * 1.6, t, 0.04);
    }
 };
@@ -217,10 +207,8 @@ async function keepAwake () {
 
 async function ensureEngine () {
    await audio.start();
-   await audio.ready;
    if (!powertrain.running) {
       powertrain.start();
-      audio.engineStarted();
       $('btnEngine').textContent = '시동 끄기';
       $('btnEngine').classList.remove('primary');
       keepAwake();
@@ -230,7 +218,6 @@ async function ensureEngine () {
 async function toggleEngine () {
    if (powertrain.running) {
       powertrain.stop();
-      audio.engineStopped();
       $('btnEngine').textContent = '시동';
       $('btnEngine').classList.add('primary');
       if (wakeLock) wakeLock.release();
