@@ -96,7 +96,14 @@ const link = new TeslaObdLink({
       if (d.pedal !== undefined) car.pedal = d.pedal;
       if (d.speedKph !== undefined) car.speedKph = Math.max(0, Math.abs(d.speedKph) < 0.3 ? 0 : d.speedKph);
       if (d.gear) car.gear = d.gear;
-      for (const k of ['odometerKm', 'rangeKm', 'soc', 'battTempC', 'autopilot']) if (d[k] !== undefined) car[k] = d[k];
+      for (const k of ['odometerKm', 'rangeKm', 'soc', 'autopilot']) if (d[k] !== undefined) car[k] = d[k];
+      // battery temperature: prefer pack temperature, fall back to cell or coolant temperature
+      if (d.battTempC !== undefined) {
+         const now = performance.now();
+         if (d.battTempSrc <= (car.battTempSrc || 9) || now - (car.battTempAt || 0) > 5000) {
+            car.battTempC = d.battTempC; car.battTempSrc = d.battTempSrc; car.battTempAt = now;
+         }
+      }
       if (d.odometerKm !== undefined) {
          if (settings.tripStart == null || d.odometerKm < settings.tripStart) { settings.tripStart = d.odometerKm; save(); }
       }
@@ -696,6 +703,18 @@ async function lockLandscape () {
 if (standaloneMode()) lockLandscape();
 function standaloneMode () { return matchMedia('(display-mode: standalone)').matches || navigator.standalone; }
 
+$('btnScan').onclick = async () => {
+   if (source !== 'obd') { note('먼저 OBD에 연결하세요.'); return; }
+   $('btnScan').disabled = true;
+   note('신호 점검 중… (약 15초, 그동안 엔진음 반응이 멈춥니다)');
+   try {
+      const r = await link.scan();
+      if (r) {
+         const missing = Object.keys(r).filter(k => !r[k]);
+         note(missing.length ? '받지 못한 신호: ' + missing.map(k => '0x' + k).join(', ') + ' (설정 아래 로그 참고)' : '모든 신호를 받고 있습니다.');
+      }
+   } finally { $('btnScan').disabled = false; }
+};
 $('btnTrip').onclick = () => {
    tripKm = 0;
    settings.tripStart = car.odometerKm != null ? car.odometerKm : null; save();

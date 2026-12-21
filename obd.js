@@ -20,6 +20,11 @@ const NAME_FILTERS = ['vLinker', 'VLINKER', 'V-LINK', 'Vlink', 'IOS-Vlink', 'And
    .map(namePrefix => ({ namePrefix }));
 
 const GEARS = { 1: 'P', 2: 'R', 3: 'N', 4: 'D' };
+// 0x399 (Autopilot) is listed on the chassis bus, so it is only seen if the cable carries that bus
+const WATCH_IDS = ['118', '257', '3B6', '33A', '312', '332', '321', '399'];
+const SCAN_IDS = WATCH_IDS;
+const SCAN_NAMES = { '118': '페달/기어', '257': '속도', '3B6': '주행거리', '33A': '잔여거리/배터리',
+   '312': '배터리 온도', '332': '배터리 셀 온도', '321': '배터리 냉각수 온도', '399': '오토파일럿' };
 const AP_STATES = { 0: '꺼짐(DISABLED)', 1: '사용 불가(UNAVAILABLE)', 2: '대기(AVAILABLE)', 3: '작동(ACTIVE)',
    4: '작동-제한(ACTIVE_RESTRICTED)', 5: '작동-NoA(ACTIVE_NAV)', 8: '해제 중(ABORTING)', 9: '해제(ABORTED)',
    14: '오류(FAULT)', 15: '신호 없음(SNA)' };
@@ -135,14 +140,10 @@ export class TeslaObdLink {
       let stn = false;
       try { stn = !(await this.cmd('STI')).join('').includes('?'); } catch (e) {}
       if (stn) {
-         await this.cmd('STFAC');
-         let ok = true;
-         for (const id of ['118', '257', '3B6', '33A', '312', '399']) {
-            let r = (await this.cmd(`STFPA ${id},7FF`)).join('');
-            if (r.includes('?')) r = (await this.cmd(`STFAP ${id},7FF`)).join('');
-            if (r.includes('?')) ok = false;
-         }
-         if (ok) this.monitorCmd = 'STM'; else stn = false;
+         const failed = await this._setFilters(WATCH_IDS);
+         // pedal and speed are essential; the rest are optional extras
+         if (!failed.includes('118') && !failed.includes('257')) this.monitorCmd = 'STM'; else stn = false;
+         if (failed.length) this.onLog('필터 설정 실패: ' + failed.join(', '));
       }
       if (!stn) {
          // bits shared by 0x118 and 0x257
@@ -154,6 +155,46 @@ export class TeslaObdLink {
 
       clearInterval(this.watchdog);
       this.watchdog = setInterval(() => this._watch(), 1500);
+   }
+
+   async _setFilters (ids) {
+      await this.cmd('STFAC');
+      const failed = [];
+      for (const id of ids) {
+         let r = (await this.cmd(`STFPA ${id},7FF`)).join('');
+         if (r.includes('?')) r = (await this.cmd(`STFAP ${id},7FF`)).join('');
+         if (r.includes('?') || /ERR|FULL/i.test(r)) failed.push(id);
+      }
+      return failed;
+   }
+
+   // Diagnostic: listen to each id alone for a moment and report how many frames arrive.
+   async scan (ids = SCAN_IDS, ms = 1500) {
+      if (!this.write || this.monitorCmd !== 'STM') { this.onLog('점검은 STN 어댑터 연결 중에만 가능합니다.'); return null; }
+      clearInterval(this.watchdog);
+      this.scanning = true;
+      const result = {};
+      try {
+         for (const id of ids) {
+            this.monitoring = false;
+            await this._stop();
+            await this._setFilters([id]);
+            this.scanCount = 0;
+            this.monitoring = true;
+            await this._send('STM\r');
+            await sleep(ms);
+            result[id] = this.scanCount;
+            this.onLog(`점검 0x${id} (${SCAN_NAMES[id] || ''}): ${this.scanCount}개 수신`);
+         }
+      } finally {
+         this.scanning = false;
+         this.monitoring = false;
+         await this._stop();
+         await this._setFilters(WATCH_IDS);
+         await this._startMonitor();
+         this.watchdog = setInterval(() => this._watch(), 1500);
+      }
+      return result;
    }
 
    async _startMonitor () {
@@ -209,7 +250,7 @@ export class TeslaObdLink {
       if (this.pending) { this.pending.lines.push(line); return; }
       if (!this.monitoring) return;
       const m = /^([0-9A-F]{3})((?:[0-9A-F]{2}){1,8})$/.exec(line.replace(/ /g, '').toUpperCase());
-      if (m) { this._frame(parseInt(m[1], 16), m[2]); return; }
+      if (m) { if (this.scanning) this.scanCount++; this._frame(parseInt(m[1], 16), m[2]); return; }
       if (/BUFFER|STOPPED|ERROR|NO DATA|UNABLE/.test(line)) {
          this.onLog('어댑터: ' + line);
          setTimeout(() => this._restartMonitor(), 150);
@@ -240,7 +281,14 @@ export class TeslaObdLink {
       } else if (id === 0x312 && b.length >= 8) {
          // BMSmaxPackTemperature: bits 53..61, 0.25 C, -25 offset
          const raw = (b[6] >> 5) | ((b[7] & 0x3f) << 3);
-         this._emit({ battTempC: raw * 0.25 - 25 });
+         this._emit({ battTempC: raw * 0.25 - 25, battTempSrc: 1 });
+      } else if (id === 0x332 && b.length >= 3) {
+         // BattBrickMinMax, multiplexer 0: BattBrickTempMax332 byte 2, 0.5 C, -40 offset
+         if ((b[0] & 0x03) === 0) this._emit({ battTempC: b[2] * 0.5 - 40, battTempSrc: 2 });
+      } else if (id === 0x321 && b.length >= 2) {
+         // VCFRONT_tempCoolantBatInlet: bits 0..9, 0.125 C, -40 offset (battery coolant)
+         const raw = b[0] | ((b[1] & 0x03) << 8);
+         if (raw !== 0x3ff) this._emit({ battTempC: raw * 0.125 - 40, battTempSrc: 3 });
       } else if (id === 0x399 && b.length >= 1) {
          // DAS_autopilotState (bits 0..3): 3 ACTIVE_NOMINAL, 4 ACTIVE_RESTRICTED, 5 ACTIVE_NAV
          const st = b[0] & 0x0f;
