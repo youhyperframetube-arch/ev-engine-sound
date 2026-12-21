@@ -33,6 +33,7 @@ const audio = {
          highpass.type = 'highpass'; highpass.frequency.value = 28;
          this.tone = ctx.createBiquadFilter();           // opens up with load and rpm
          this.tone.type = 'lowpass'; this.tone.Q.value = 0.4;
+         this.drive = ctx.createGain();                  // how hard the saturation is pushed
          const shaper = ctx.createWaveShaper();          // soft saturation = exhaust rasp under load
          const curve = new Float32Array(2049);
          for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(1.6 * (i / 1024 - 1));
@@ -42,7 +43,7 @@ const audio = {
          this.master = ctx.createGain();
          this.master.gain.value = 0;
 
-         sampleBus.connect(highpass).connect(this.tone).connect(shaper)
+         sampleBus.connect(highpass).connect(this.tone).connect(this.drive).connect(shaper)
             .connect(comp).connect(this.master).connect(ctx.destination);
          this.applyEngine();
       }
@@ -64,8 +65,13 @@ const audio = {
       const load = powertrain.load;
       const rev = clamp(powertrain.rpm / e.redline, 0, 1);
       this.sampler.update(powertrain.rpm, t);
-      this.tone.frequency.setTargetAtTime((900 + 5200 * load + 3800 * rev) * e.tone, t, 0.05);
-      const level = powertrain.running ? (0.32 + 0.68 * Math.pow(load, 0.7)) * (0.7 + 0.3 * rev) : 0;
+      // Loudness and brightness follow rpm first, like a real car: quiet and dark at idle and
+      // when pulling away, opening up only as the revs climb. Load adds some on top.
+      const r = clamp((powertrain.rpm - e.idle) / (e.redline - e.idle), 0, 1);
+      const rr = Math.pow(r, 1.7);
+      this.tone.frequency.setTargetAtTime((420 + 6800 * rr + 1400 * load * Math.sqrt(r)) * e.tone, t, 0.06);
+      this.drive.gain.setTargetAtTime(0.35 + 1.4 * rr * (0.4 + 0.6 * load), t, 0.06);
+      const level = powertrain.running ? 0.12 + 0.88 * rr * (0.45 + 0.55 * load) + 0.07 * load : 0;
       this.master.gain.setTargetAtTime(level * Math.pow(settings.volume / 100, 2) * 1.6, t, 0.04);
    }
 };

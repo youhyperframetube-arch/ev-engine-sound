@@ -4,32 +4,32 @@
 export const ENGINES = {
    'b-v8': {
       name: 'V8 스포츠', idle: 800, redline: 7000,
-      ratios: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69], finalDrive: 3.42,
+      ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67], finalDrive: 3.15,
       samples: { prefix: 'b-v8', count: 7 }, tone: 1.0, gain: 1.0
    },
    'exh': {
       name: 'V8 6.6L 핫로드', idle: 750, redline: 6500,
-      ratios: [4.03, 2.36, 1.53, 1.15, 0.85, 0.67], finalDrive: 3.42,
+      ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67], finalDrive: 3.15,
       samples: { prefix: 'exh', count: 9 }, tone: 1.0, gain: 1.0
    },
    'v8f': {
       name: 'V8 트윈터보 고회전', idle: 900, redline: 9000,
-      ratios: [3.08, 2.19, 1.63, 1.29, 1.03, 0.84], finalDrive: 4.44,
+      ratios: [3.9, 2.6, 1.9, 1.48, 1.2, 1.0, 0.84, 0.69], finalDrive: 3.7,
       samples: { prefix: 'v8f', count: 10 }, tone: 1.0, gain: 1.0
    },
    'v12d': {
       name: 'V12', idle: 900, redline: 9200,
-      ratios: [3.08, 2.19, 1.63, 1.29, 1.03, 0.84], finalDrive: 4.44,
+      ratios: [3.9, 2.6, 1.9, 1.48, 1.2, 1.0, 0.84, 0.69], finalDrive: 3.7,
       samples: { prefix: 'v12d', count: 10 }, tone: 1.0, gain: 1.0
    },
    'b-i6r': {
       name: '직렬 6기통', idle: 800, redline: 7600,
-      ratios: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69], finalDrive: 3.42,
+      ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67], finalDrive: 3.15,
       samples: { prefix: 'b-i6r', count: 8 }, tone: 1.0, gain: 1.0
    },
    'su-ss': {
       name: '복서 4기통 터보', idle: 850, redline: 7500,
-      ratios: [3.64, 2.24, 1.52, 1.14, 0.97, 0.76], finalDrive: 4.11,
+      ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67], finalDrive: 3.45,
       samples: { prefix: 'su-ss', count: 8 }, tone: 1.0, gain: 1.0
    },
 };
