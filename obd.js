@@ -20,6 +20,9 @@ const NAME_FILTERS = ['vLinker', 'VLINKER', 'V-LINK', 'Vlink', 'IOS-Vlink', 'And
    .map(namePrefix => ({ namePrefix }));
 
 const GEARS = { 1: 'P', 2: 'R', 3: 'N', 4: 'D' };
+const AP_STATES = { 0: '꺼짐(DISABLED)', 1: '사용 불가(UNAVAILABLE)', 2: '대기(AVAILABLE)', 3: '작동(ACTIVE)',
+   4: '작동-제한(ACTIVE_RESTRICTED)', 5: '작동-NoA(ACTIVE_NAV)', 8: '해제 중(ABORTING)', 9: '해제(ABORTED)',
+   14: '오류(FAULT)', 15: '신호 없음(SNA)' };
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 export class TeslaObdLink {
@@ -241,6 +244,10 @@ export class TeslaObdLink {
       } else if (id === 0x399 && b.length >= 1) {
          // DAS_autopilotState (bits 0..3): 3 ACTIVE_NOMINAL, 4 ACTIVE_RESTRICTED, 5 ACTIVE_NAV
          const st = b[0] & 0x0f;
+         if (st !== this.apState) {
+            this.apState = st;
+            this.onLog(`오토파일럿 상태: ${AP_STATES[st] || st}`);
+         }
          this._emit({ autopilot: st >= 3 && st <= 5 });
       } else if (id === 0x257 && b.length >= 3) {
          const raw = (b[1] >> 4) | (b[2] << 4);
