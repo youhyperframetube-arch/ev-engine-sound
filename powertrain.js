@@ -84,12 +84,21 @@ export const ENGINES = {
    }
 };
 
+// Shift behaviour. up/down: shift rpm at zero and full pedal (up's full-pedal value is a
+// fraction of the redline), curve: how quickly the pedal raises the upshift point,
+// cooldown: minimum seconds between shifts [after upshift, after downshift].
+export const MODES = {
+   normal: { name: '일반 (낮은 rpm, 빠른 변속)', up: [1500, 0.62], curve: 1.3, down: [900, 2200], slip: 1100, cooldown: [0.25, 0.18] },
+   sport:  { name: '스포츠 (높은 rpm)', up: [2100, 0.955], curve: 0.8, down: [1150, 3300], slip: 1700, cooldown: [0.45, 0.3] }
+};
+
 const TIRE_CIRCUMFERENCE = 2.08; // m, 235/45R18
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 
 export class Powertrain {
    constructor (engine) {
+      this.mode = MODES.normal;
       this.setEngine(engine);
       this.rpm = 0;
       this.load = 0;
@@ -150,22 +159,23 @@ export class Powertrain {
          if (drive === 'R') {
             this.gear = 0;
          } else if (this.cooldown <= 0) {
-            const upRpm = lerp(2100, e.redline - 300, Math.pow(pedal, 0.8));
-            const downRpm = lerp(1150, 3300, pedal);
+            const m = this.mode;
+            const upRpm = lerp(m.up[0], e.redline * m.up[1], Math.pow(pedal, m.curve));
+            const downRpm = lerp(m.down[0], m.down[1], pedal);
             const now = this.gearedRpm(speedKph, this.gear);
             if (now > upRpm && this.gear < e.ratios.length - 1) {
                this.gear++;
                this.shiftTimer = 0.14;
-               this.cooldown = 0.45;
+               this.cooldown = this.mode.cooldown[0];
             } else if (this.gear > 0 && now < downRpm &&
                        this.gearedRpm(speedKph, this.gear - 1) < upRpm * 0.85) {
                this.gear--;
                this.shiftTimer = 0.0;
-               this.cooldown = 0.3;
+               this.cooldown = this.mode.cooldown[1];
             }
          }
          // torque converter: lets the engine rev above road speed when pulling away
-         const slip = e.idle + pedal * 1700 * clamp(1 - Math.abs(speedKph) / 45, 0, 1);
+         const slip = e.idle + pedal * this.mode.slip * clamp(1 - Math.abs(speedKph) / 45, 0, 1);
          target = Math.max(this.gearedRpm(speedKph, this.gear), slip);
          tauUp = 0.08; tauDown = 0.11;
          if (this.shiftTimer > 0) load *= 0.15;              // torque cut during upshift

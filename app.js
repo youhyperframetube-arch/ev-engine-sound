@@ -1,11 +1,11 @@
-import { ENGINES, Powertrain } from './powertrain.js';
+import { ENGINES, MODES, Powertrain } from './powertrain.js';
 import { TeslaObdLink } from './obd.js';
 import { SamplePlayer } from './sampler.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-const settings = Object.assign({ engine: 'b-v8', volume: 70, showAll: false },
+const settings = Object.assign({ engine: 'b-v8', mode: 'normal', volume: 70, showAll: false },
    JSON.parse(localStorage.getItem('ev-engine-sound') || '{}'));
 if (!settings.v2) { settings.v2 = true; settings.engine = 'b-v8'; } // recorded engines became the default
 if (!ENGINES[settings.engine]) settings.engine = 'b-v8';
@@ -15,6 +15,7 @@ const save = () => localStorage.setItem('ev-engine-sound', JSON.stringify(settin
 const car = { pedal: 0, speedKph: 0, gear: 'P', lastUpdate: 0 };
 let source = 'none'; // 'none' | 'obd' | 'demo'
 const powertrain = new Powertrain(ENGINES[settings.engine]);
+powertrain.mode = MODES[settings.mode] || MODES.normal;
 
 /* ---------------------------------------------------------------- audio */
 
@@ -300,6 +301,13 @@ sel.onchange = () => {
    settings.engine = sel.value; save();
    powertrain.setEngine(ENGINES[sel.value]);
    audio.applyEngine();
+};
+const selMode = $('selMode');
+for (const [key, m] of Object.entries(MODES)) selMode.add(new Option(m.name, key));
+selMode.value = MODES[settings.mode] ? settings.mode : 'normal';
+selMode.onchange = () => {
+   settings.mode = selMode.value; save();
+   powertrain.mode = MODES[selMode.value];
 };
 $('rngVolume').value = settings.volume;
 $('rngVolume').oninput = (ev) => { settings.volume = +ev.target.value; save(); };
