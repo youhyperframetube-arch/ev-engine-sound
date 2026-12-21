@@ -12,7 +12,8 @@ if (!ENGINES[settings.engine]) settings.engine = 'b-v8';
 const save = () => localStorage.setItem('ev-engine-sound', JSON.stringify(settings));
 
 // live vehicle state, written by the OBD link or by the demo pads
-const car = { pedal: 0, speedKph: 0, gear: 'P', lastUpdate: 0 };
+const car = { pedal: 0, speedKph: 0, gear: 'P', lastUpdate: 0,
+              odometerKm: null, rangeKm: null, soc: null, battTempC: null };
 let source = 'none'; // 'none' | 'obd' | 'demo'
 const powertrain = new Powertrain(ENGINES[settings.engine]);
 powertrain.mode = MODES[settings.mode] || MODES.normal;
@@ -111,9 +112,12 @@ function log (msg) {
    el.textContent = (el.textContent + new Date().toTimeString().slice(0, 8) + ' ' + msg + '\n').slice(-4000);
    el.scrollTop = el.scrollHeight;
 }
+let toastTimer = null;
 function note (text) {
-   $('note').textContent = text || '';
-   $('note').classList.toggle('show', !!text);
+   $('toast').textContent = text || '';
+   $('toast').classList.toggle('show', !!text);
+   clearTimeout(toastTimer);
+   if (text) toastTimer = setTimeout(() => $('toast').classList.remove('show'), 7000);
 }
 
 const link = new TeslaObdLink({
@@ -122,6 +126,10 @@ const link = new TeslaObdLink({
       if (d.pedal !== undefined) car.pedal = d.pedal;
       if (d.speedKph !== undefined) car.speedKph = Math.max(0, Math.abs(d.speedKph) < 0.3 ? 0 : d.speedKph);
       if (d.gear) car.gear = d.gear;
+      for (const k of ['odometerKm', 'rangeKm', 'soc', 'battTempC']) if (d[k] !== undefined) car[k] = d[k];
+      if (d.odometerKm !== undefined) {
+         if (settings.tripStart == null || d.odometerKm < settings.tripStart) { settings.tripStart = d.odometerKm; save(); }
+      }
       car.lastUpdate = performance.now();
    },
    onStatus (state, text) { if (source === 'obd' || state === 'idle') setStatus(state, text); },
@@ -149,6 +157,7 @@ async function toggleObd () {
       await ensureEngine();
       $('btnObd').classList.add('on');
       $('btnObd').textContent = '연결 해제';
+      openSheet(false);
    } catch (e) {
       source = 'none';
       log('연결 실패: ' + e.message);
@@ -240,6 +249,7 @@ function tick () {
    const dt = Math.min(0.1, (now - last) / 1000);
    last = now;
    if (source === 'demo') demoStep(dt);
+   if (car.odometerKm == null) tripKm += car.speedKph * dt / 3600; // demo: count locally
    // stale data: never leave the engine screaming if the link drops
    if (source === 'obd' && now - car.lastUpdate > 1500) car.pedal = 0;
    powertrain.update(dt, car.pedal, car.speedKph, source === 'none' ? 'P' : car.gear);
@@ -247,48 +257,229 @@ function tick () {
 }
 setInterval(tick, 16);
 
-/* ---------------------------------------------------------------- gauge */
+/* -------------------------------------------------------------- cluster */
 
-const canvas = $('tacho');
-const g2d = canvas.getContext('2d');
-const A0 = Math.PI * 0.8, A1 = Math.PI * 2.2; // sweep
+const canvas = $('cluster');
+const g = canvas.getContext('2d');
+const A0 = Math.PI * 0.75, A1 = Math.PI * 2.25;   // 270 degree sweep, open at the bottom
+const SPEED_MAX = 260;
+const shown = { speed: 0, rpm: 0 };               // eased values for smooth needles
+let tripKm = 0;
+
+function ringGradient (cx, cy, r) {
+   const gr = g.createLinearGradient(cx, cy - r, cx, cy + r);
+   gr.addColorStop(0, '#c9ced6'); gr.addColorStop(0.5, '#4b5058'); gr.addColorStop(1, '#1a1c20');
+   return gr;
+}
+
+// value arc with a glowing edge and a lit pointer at the current value
+function dial ({ cx, cy, r, max, value, major, minor, label, redFrom, fmt }) {
+   const ang = (v) => A0 + (A1 - A0) * clamp(v / max, 0, 1);
+   const s = r / 200;
+
+   // bezel
+   g.lineCap = 'butt';
+   g.beginPath(); g.arc(cx, cy, r, A0 - 0.06, A1 + 0.06);
+   g.strokeStyle = ringGradient(cx, cy, r); g.lineWidth = 3 * s; g.stroke();
+
+   // dark face
+   const face = g.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
+   face.addColorStop(0, '#0c0d10'); face.addColorStop(0.85, '#07080a'); face.addColorStop(1, '#000');
+   g.beginPath(); g.arc(cx, cy, r - 2 * s, 0, Math.PI * 2); g.fillStyle = face; g.fill();
+
+   // swept area glow
+   const vAng = ang(value);
+   if (value > max * 0.003) {
+      const sweep = g.createRadialGradient(cx, cy, r * 0.55, cx, cy, r * 0.96);
+      sweep.addColorStop(0, 'rgba(255,40,20,0)');
+      sweep.addColorStop(0.75, 'rgba(255,50,25,.16)');
+      sweep.addColorStop(1, 'rgba(255,70,30,.42)');
+      g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, r * 0.96, A0, vAng); g.closePath();
+      g.fillStyle = sweep; g.fill();
+   }
+
+   // red zone
+   if (redFrom) {
+      g.beginPath(); g.arc(cx, cy, r * 0.9, ang(redFrom), A1);
+      g.strokeStyle = 'rgba(255,45,30,.75)'; g.lineWidth = 7 * s; g.stroke();
+   }
+
+   // ticks
+   for (let v = 0; v <= max + 1e-6; v += minor) {
+      const a = ang(v), isMajor = Math.abs(v / major - Math.round(v / major)) < 1e-6;
+      const r1 = r * 0.955, r2 = r * (isMajor ? 0.86 : 0.91);
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      g.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+      g.strokeStyle = v <= value ? '#ffb199' : (redFrom && v >= redFrom ? '#ff4b3a' : '#9aa0a8');
+      g.lineWidth = (isMajor ? 3 : 1.4) * s; g.stroke();
+      if (isMajor) {
+         const rt = r * 0.74;
+         g.fillStyle = redFrom && v >= redFrom ? '#ff4b3a' : '#e8ebef';
+         g.font = `600 ${Math.round(26 * s)}px system-ui, sans-serif`;
+         g.textAlign = 'center'; g.textBaseline = 'middle';
+         g.fillText(fmt(v), cx + Math.cos(a) * rt, cy + Math.sin(a) * rt);
+      }
+   }
+
+   // pointer: a short lit blade near the rim
+   g.save();
+   g.shadowColor = 'rgba(255,60,30,.95)'; g.shadowBlur = 18 * s;
+   g.beginPath();
+   g.moveTo(cx + Math.cos(vAng) * r * 0.6, cy + Math.sin(vAng) * r * 0.6);
+   g.lineTo(cx + Math.cos(vAng) * r * 0.97, cy + Math.sin(vAng) * r * 0.97);
+   g.strokeStyle = '#ff5a36'; g.lineWidth = 5 * s; g.lineCap = 'round'; g.stroke();
+   g.beginPath();
+   g.moveTo(cx + Math.cos(vAng) * r * 0.62, cy + Math.sin(vAng) * r * 0.62);
+   g.lineTo(cx + Math.cos(vAng) * r * 0.95, cy + Math.sin(vAng) * r * 0.95);
+   g.strokeStyle = '#fff1ea'; g.lineWidth = 1.6 * s; g.stroke();
+   g.restore();
+
+   // unit label on the open bottom
+   g.fillStyle = '#7d848e'; g.font = `500 ${Math.round(15 * s)}px system-ui, sans-serif`;
+   g.textAlign = 'center'; g.textBaseline = 'middle';
+   g.fillText(label, cx, cy + r * 0.78);
+}
+
+// small side gauge on the outer edge of a dial.
+// from/to are angles; marks: [[fraction, text], ...]; value 0..1 or null (no data)
+function sideGauge ({ cx, cy, r, from, to, ccw, value, marks, warnBelow, warnAbove, icon, caption }) {
+   const s = r / 120;
+   const at = (f) => from + (to - from) * f;
+   g.lineCap = 'butt';
+   g.beginPath(); g.arc(cx, cy, r, from, to, ccw);
+   g.strokeStyle = '#1c1f24'; g.lineWidth = 10 * s; g.stroke();
+   if (value != null) {
+      const v = clamp(value, 0, 1);
+      const warn = (warnBelow != null && v < warnBelow) || (warnAbove != null && v > warnAbove);
+      g.save(); g.shadowColor = warn ? 'rgba(255,170,0,.9)' : 'rgba(255,60,30,.85)'; g.shadowBlur = 12 * s;
+      g.beginPath(); g.arc(cx, cy, r, from, at(v), ccw);
+      g.strokeStyle = warn ? '#ffb000' : '#ff4a2a'; g.lineWidth = 10 * s; g.stroke(); g.restore();
+   }
+   g.fillStyle = '#c9ced6'; g.font = `600 ${Math.round(13 * s)}px system-ui, sans-serif`;
+   g.textAlign = 'center'; g.textBaseline = 'middle';
+   for (const [f, text] of marks) {
+      const a = at(f);
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * (r - 7 * s), cy + Math.sin(a) * (r - 7 * s));
+      g.lineTo(cx + Math.cos(a) * (r + 7 * s), cy + Math.sin(a) * (r + 7 * s));
+      g.strokeStyle = '#c9ced6'; g.lineWidth = 2 * s; g.stroke();
+      const rt = r + 20 * s;
+      g.fillText(text, cx + Math.cos(a) * rt, cy + Math.sin(a) * rt);
+   }
+   const ia = at(0.5), ir = r + 30 * s;
+   const ix = cx + Math.cos(ia) * ir, iy = cy + Math.sin(ia) * ir;
+   g.font = `${Math.round(18 * s)}px system-ui, sans-serif`;
+   g.fillText(icon, ix, iy);
+   if (caption) {
+      // value next to the empty/cold end, on the side facing the dial
+      const ea = at(0), er = r + 20 * s;
+      const inward = Math.cos(ea) < 0 ? 1 : -1;
+      const x = cx + Math.cos(ea) * er + inward * 22 * s, y = cy + Math.sin(ea) * er + 10 * s;
+      g.textAlign = inward > 0 ? 'left' : 'right';
+      g.textBaseline = 'middle';
+      g.fillStyle = '#eef1f4'; g.font = `700 ${Math.round(24 * s)}px system-ui, sans-serif`;
+      const w = g.measureText(caption[0]).width;
+      g.fillText(caption[0], x, y);
+      g.fillStyle = '#7d848e'; g.font = `600 ${Math.round(13 * s)}px system-ui, sans-serif`;
+      g.fillText(caption[1], x + inward * (w + 5 * s), y + 3 * s);
+      g.textAlign = 'center';
+   }
+}
 
 function draw () {
    requestAnimationFrame(draw);
    const dpr = Math.min(3, window.devicePixelRatio || 1);
-   const w = canvas.clientWidth, h = canvas.clientHeight;
-   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+   const W = canvas.clientWidth, H = canvas.clientHeight;
+   if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+      canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
    }
-   g2d.setTransform(dpr, 0, 0, dpr, 0, 0);
-   g2d.clearRect(0, 0, w, h);
+   g.setTransform(dpr, 0, 0, dpr, 0, 0);
+   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+
+   // layout box with a 2.1 : 1 aspect, centred
+   const bw = Math.min(W, H * 2.1), bh = bw / 2.1;
+   const ox = (W - bw) / 2, oy = (H - bh) / 2;
+   const r = bh * 0.4;
+   const cyD = oy + bh * 0.47;
+   const cxL = ox + bw * 0.25, cxR = ox + bw * 0.75;
+   const s = r / 200;
+
+   // ambient floor glow
+   const floor = g.createRadialGradient(ox + bw / 2, oy + bh * 1.05, 0, ox + bw / 2, oy + bh * 1.05, bw * 0.55);
+   floor.addColorStop(0, 'rgba(255,40,20,.18)'); floor.addColorStop(1, 'rgba(255,40,20,0)');
+   g.fillStyle = floor; g.fillRect(0, 0, W, H);
 
    const e = powertrain.engine;
-   const max = Math.ceil((e.redline + 600) / 1000) * 1000;
-   const cx = w / 2, r = Math.min(w / 2 - 14, (h - 14) / 1.62), cy = r + 12;
-   const ang = (rpm) => A0 + (A1 - A0) * clamp(rpm / max, 0, 1);
-   const arc = (from, to, color, width) => {
-      g2d.beginPath(); g2d.arc(cx, cy, r, ang(from), ang(to));
-      g2d.strokeStyle = color; g2d.lineWidth = width; g2d.lineCap = 'round'; g2d.stroke();
-   };
-   arc(0, max, '#1b2027', 12);
-   arc(e.redline, max, 'rgba(255,59,48,.45)', 12);
-   const rpm = powertrain.rpm;
-   if (rpm > 30) arc(0, rpm, rpm > e.redline - 400 ? '#ff3b30' : '#ff9f0a', 12);
+   shown.speed += (car.speedKph - shown.speed) * 0.25;
+   shown.rpm += (powertrain.rpm - shown.rpm) * 0.35;
+   const rpmMax = Math.ceil((e.redline + 600) / 1000) * 1000;
 
-   g2d.fillStyle = '#8a94a1'; g2d.font = '600 12px system-ui'; g2d.textAlign = 'center'; g2d.textBaseline = 'middle';
-   for (let k = 0; k <= max / 1000; k++) {
-      const a = ang(k * 1000);
-      g2d.fillStyle = k * 1000 >= e.redline ? '#ff3b30' : '#8a94a1';
-      g2d.fillText(String(k), cx + Math.cos(a) * (r - 26), cy + Math.sin(a) * (r - 26));
-   }
+   // side arcs: pedal on the far left, engine load on the far right
+   // battery state of charge drawn like a fuel gauge, with the car's remaining range
+   const soc = car.soc != null ? car.soc : (source === 'demo' ? 0.72 : null);
+   const range = car.rangeKm != null ? Math.round(car.rangeKm) + '' : '---';
+   sideGauge({ cx: cxL, cy: cyD, r: r * 1.13, from: Math.PI * 0.72, to: Math.PI * 0.96, ccw: false,
+               value: soc, marks: [[0, 'E'], [0.5, ''], [1, 'F']], warnBelow: 0.15, icon: '🔋',
+               caption: [range, 'km'] });
+   // battery pack temperature drawn like a coolant gauge (C .. H, 0..60 C)
+   const temp = car.battTempC != null ? car.battTempC : (source === 'demo' ? 28 : null);
+   sideGauge({ cx: cxR, cy: cyD, r: r * 1.13, from: Math.PI * 0.28, to: Math.PI * 0.04, ccw: true,
+               value: temp == null ? null : (temp - 0) / 60, marks: [[0, 'C'], [0.5, ''], [1, 'H']],
+               warnAbove: 0.83, icon: '🌡',
+               caption: [temp == null ? '--°C' : Math.round(temp) + '°C', ''] });
 
-   $('rpm').textContent = Math.round(rpm / 10) * 10;
-   $('speed').textContent = Math.round(car.speedKph);
+   dial({ cx: cxL, cy: cyD, r, max: SPEED_MAX, value: shown.speed, major: 50, minor: 10, label: '', fmt: (v) => String(v) });
+   dial({ cx: cxR, cy: cyD, r, max: rpmMax, value: shown.rpm, major: 1000, minor: 500,
+          label: 'rpm × 1000', redFrom: e.redline, fmt: (v) => String(v / 1000) });
+
+   g.textAlign = 'center'; g.textBaseline = 'middle';
+   // speed digits
+   g.fillStyle = '#f4f6f8'; g.font = `700 ${Math.round(92 * s)}px system-ui, sans-serif`;
+   g.fillText(String(Math.round(car.speedKph)), cxL, cyD + 4 * s);
+   g.fillStyle = '#7d848e'; g.font = `500 ${Math.round(16 * s)}px system-ui, sans-serif`;
+   g.fillText('km/h', cxL, cyD + 64 * s);
+
+   // gear letter
    const drive = source === 'none' ? 'P' : car.gear;
-   $('gear').textContent = !powertrain.running ? '–' : drive === 'D' ? 'D' + (powertrain.gear + 1) : drive;
-   $('pedalBar').style.width = car.pedal * 100 + '%';
-   $('pedalPct').textContent = Math.round(car.pedal * 100) + '%';
+   const gearText = !powertrain.running ? '–' : drive === 'D' ? 'D' + (powertrain.gear + 1) : drive;
+   g.fillStyle = '#f4f6f8'; g.font = `700 ${Math.round(96 * s)}px system-ui, sans-serif`;
+   g.fillText(gearText, cxR, cyD + 4 * s);
+   g.fillStyle = '#7d848e'; g.font = `600 ${Math.round(17 * s)}px ui-monospace, monospace`;
+   g.fillText(String(Math.round(shown.rpm / 10) * 10).padStart(4, ' ') + ' rpm', cxR, cyD + 64 * s);
+
+   // centre column
+   const cx = ox + bw / 2;
+   const now = new Date();
+   g.fillStyle = '#d8dce1'; g.font = `600 ${Math.round(24 * s)}px system-ui, sans-serif`;
+   g.fillText(now.toTimeString().slice(0, 5), cx, oy + bh * 0.2);
+
+   const mode = MODES[settings.mode] ? settings.mode : 'normal';
+   g.font = `800 ${Math.round(20 * s)}px system-ui, sans-serif`;
+   g.fillStyle = mode === 'sport' ? '#ff4a2a' : '#56b4ff';
+   g.fillText(mode === 'sport' ? 'SPORT' : 'COMFORT', cx, oy + bh * 0.4);
+   g.fillStyle = '#9aa0a8'; g.font = `500 ${Math.round(15 * s)}px system-ui, sans-serif`;
+   g.fillText(e.name, cx, oy + bh * 0.48);
+
+   // link status dot
+   const st = $('status').dataset.state;
+   const dotColor = { live: '#30d158', demo: '#30d158', connecting: '#ff8a1f', connected: '#ff8a1f', error: '#ff3b2f' }[st] || '#4a525d';
+   g.beginPath(); g.arc(cx - 34 * s, oy + bh * 0.58, 4.5 * s, 0, Math.PI * 2); g.fillStyle = dotColor; g.fill();
+   g.fillStyle = '#7d848e'; g.font = `600 ${Math.round(13 * s)}px system-ui, sans-serif`; g.textAlign = 'left';
+   g.fillText(source === 'obd' ? 'OBD' : source === 'demo' ? 'DEMO' : 'OFF', cx - 24 * s, oy + bh * 0.58);
+
+   // perspective road lines
+   g.strokeStyle = 'rgba(255,60,30,.35)'; g.lineWidth = 1.5 * s;
+   g.beginPath();
+   g.moveTo(cx - 14 * s, oy + bh * 0.66); g.lineTo(cx - 70 * s, oy + bh * 0.9);
+   g.moveTo(cx + 14 * s, oy + bh * 0.66); g.lineTo(cx + 70 * s, oy + bh * 0.9);
+   g.stroke();
+
+   // odometer strip
+   g.textAlign = 'center'; g.fillStyle = '#7d848e'; g.font = `600 ${Math.round(13 * s)}px system-ui, sans-serif`;
+   const total = car.odometerKm != null ? Math.floor(car.odometerKm).toString().padStart(6, '0') : '------';
+   const trip = car.odometerKm != null && settings.tripStart != null ? car.odometerKm - settings.tripStart : tripKm;
+   g.fillText('TOTAL ' + total + ' km     TRIP ' + trip.toFixed(1).padStart(6, '0') + ' km', cx, oy + bh * 0.97);
 }
 draw();
 
@@ -314,10 +505,41 @@ $('rngVolume').oninput = (ev) => { settings.volume = +ev.target.value; save(); }
 $('chkAll').checked = settings.showAll;
 $('chkAll').onchange = (ev) => { settings.showAll = ev.target.checked; save(); };
 
+const HUD = { off: ['끔', 1, 1], both: ['좌우 + 상하 반전', -1, -1], vertical: ['상하 반전', 1, -1], horizontal: ['좌우 반전', -1, 1] };
+const selHud = $('selHud');
+for (const [key, h] of Object.entries(HUD)) selHud.add(new Option(h[0], key));
+function applyHud () {
+   const h = HUD[settings.hud] || HUD.off;
+   canvas.style.transform = `scale(${h[1]}, ${h[2]})`;
+   document.body.classList.toggle('hud', settings.hud && settings.hud !== 'off');
+}
+selHud.value = HUD[settings.hud] ? settings.hud : 'off';
+selHud.onchange = () => { settings.hud = selHud.value; save(); applyHud(); };
+applyHud();
+
+const sheet = $('sheet');
+const openSheet = (open) => sheet.classList.toggle('open', open);
+$('btnMenu').onclick = () => openSheet(true);
+$('btnClose').onclick = () => openSheet(false);
+$('scrim').onclick = () => openSheet(false);
+
+// landscape lock works once the app is installed / full screen
+async function lockLandscape () {
+   try { await screen.orientation.lock('landscape'); } catch (e) {}
+}
+if (standaloneMode()) lockLandscape();
+function standaloneMode () { return matchMedia('(display-mode: standalone)').matches || navigator.standalone; }
+
+$('btnTrip').onclick = () => {
+   tripKm = 0;
+   settings.tripStart = car.odometerKm != null ? car.odometerKm : null; save();
+   note('트립을 0으로 초기화했습니다.');
+};
 $('btnEngine').onclick = toggleEngine;
 $('btnObd').onclick = toggleObd;
 $('btnDemo').onclick = async () => {
    const on = source !== 'demo';
+   if (on) openSheet(false);
    if (on && source === 'obd') await toggleObd();
    setDemo(on);
    if (on) try { await ensureEngine(); } catch (e) { note('오디오를 시작하지 못했습니다: ' + e.message); }

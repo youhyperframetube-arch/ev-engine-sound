@@ -5,6 +5,7 @@
 // CAN monitor mode and the two frames we need are filtered out:
 //   0x118 DI_systemStatus : DI_accelPedalPos (byte 4, 0.4 %/bit), DI_gear (bits 21..23)
 //   0x257 DI_speed        : DI_vehicleSpeed (bits 12..23, 0.08 kph/bit, -40 offset)
+//   0x3B6 odometer, 0x33A UI range + state of charge, 0x312 battery pack temperature
 // Signal layout from https://github.com/joshwardell/model3dbc
 
 const SERVICES = [
@@ -133,7 +134,7 @@ export class TeslaObdLink {
       if (stn) {
          await this.cmd('STFAC');
          let ok = true;
-         for (const id of ['118', '257']) {
+         for (const id of ['118', '257', '3B6', '33A', '312']) {
             let r = (await this.cmd(`STFPA ${id},7FF`)).join('');
             if (r.includes('?')) r = (await this.cmd(`STFAP ${id},7FF`)).join('');
             if (r.includes('?')) ok = false;
@@ -221,6 +222,22 @@ export class TeslaObdLink {
          const g = (b[2] >> 5) & 7;
          if (GEARS[g]) out.gear = GEARS[g];
          this._emit(out);
+      } else if (id === 0x3b6 && b.length >= 4) {
+         // Odometer3B6: 32 bit little endian, 0.001 km
+         const raw = (b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24)) >>> 0;
+         if (raw !== 0xffffffff) this._emit({ odometerKm: raw * 0.001 });
+      } else if (id === 0x33a && b.length >= 7) {
+         // UI_Range (bits 0..9, miles) and UI_SOC (bits 48..54, %)
+         const out = {};
+         const range = b[0] | ((b[1] & 0x03) << 8);
+         if (range !== 0x3ff) out.rangeKm = range * 1.609344;
+         const soc = b[6] & 0x7f;
+         if (soc <= 100) out.soc = soc / 100;
+         this._emit(out);
+      } else if (id === 0x312 && b.length >= 8) {
+         // BMSmaxPackTemperature: bits 53..61, 0.25 C, -25 offset
+         const raw = (b[6] >> 5) | ((b[7] & 0x3f) << 3);
+         this._emit({ battTempC: raw * 0.25 - 25 });
       } else if (id === 0x257 && b.length >= 3) {
          const raw = (b[1] >> 4) | (b[2] << 4);
          if (raw !== 0xfff) this._emit({ speedKph: raw * 0.08 - 40 });
