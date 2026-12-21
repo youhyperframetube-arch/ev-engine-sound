@@ -7,6 +7,9 @@
 <title>EV 엔진 사운드</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <style>
 :root {
    --bg: #0b0d10; --panel: #14181d; --line: #252b33; --text: #e9edf2; --dim: #8a94a1;
@@ -77,6 +80,8 @@ input[type=range] { accent-color: var(--amber); }
 #log { margin: 0; max-height: 150px; overflow: auto; font: 11px/1.5 ui-monospace, monospace; color: var(--dim);
    white-space: pre-wrap; word-break: break-all; user-select: text; -webkit-user-select: text; }
 .credit { font-size: 11px; color: var(--dim); line-height: 1.5; }
+.install { width: 100%; background: var(--amber); border-color: var(--amber); color: #141005; }
+.install[hidden] { display: none; }
 .note { font-size: 12.5px; color: var(--amber); line-height: 1.5; display: none; }
 .note.show { display: block; }
 
@@ -94,6 +99,8 @@ input[type=range] { accent-color: var(--amber); }
 </header>
 
 <div class="note" id="note"></div>
+
+<button class="install" id="btnInstall" hidden>📲 바탕화면에 앱 설치</button>
 
 <div class="gauge">
    <canvas id="tacho"></canvas>

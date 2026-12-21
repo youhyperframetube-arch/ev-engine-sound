@@ -1,7 +1,8 @@
 // Offline cache so the app keeps working in the car without a data connection.
-const CACHE = 'ev-engine-sound-v4';
+const CACHE = 'ev-engine-sound-v5';
 const FILES = ['./', 'index.html', 'app.js', 'obd.js', 'powertrain.js', 'sampler.js', 'engine-worklet.js',
-               'manifest.webmanifest', 'icon.svg'];
+               'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
+               'icon-maskable-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
    e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
