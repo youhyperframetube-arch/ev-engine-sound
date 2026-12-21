@@ -2,7 +2,6 @@
 // into engine rpm + engine load, with an automatic gearbox and torque converter.
 
 export const ENGINES = {
-   // --- recorded engines (sample sets, see sampler.js) ---
    'b-v8': {
       name: 'V8 스포츠', idle: 800, redline: 7000,
       ratios: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69], finalDrive: 3.42,
@@ -33,55 +32,6 @@ export const ENGINES = {
       ratios: [3.64, 2.24, 1.52, 1.14, 0.97, 0.76], finalDrive: 4.11,
       samples: { prefix: 'su-ss', count: 8 }, tone: 1.0, gain: 1.0
    },
-   // --- fully synthesized engines (engine-worklet.js) ---
-   i4: {
-      name: '직렬 4기통 터보 (합성)',
-      idle: 850, redline: 6800,
-      ratios: [3.72, 2.19, 1.52, 1.14, 0.87, 0.69], finalDrive: 3.9,
-      mix: { intake: 0.55, block: 0.9, outlet: 1.0 }, tone: 1.0, gain: 1.1,
-      synth: {
-         cylinders: 4,
-         intakeWaveguideLength: 100, exhaustWaveguideLength: 100, extractorWaveguideLength: 100,
-         intakeOpenReflectionFactor: 0.01, intakeClosedReflectionFactor: 0.95,
-         exhaustOpenReflectionFactor: 0.01, exhaustClosedReflectionFactor: 0.95,
-         ignitionTime: 0.016,
-         straightPipeWaveguideLength: 128, straightPipeReflectionFactor: 0.01,
-         mufflerElementsLength: [10, 15, 20, 25], action: 0.1,
-         outletWaveguideLength: 5, outletReflectionFactor: 0.01
-      }
-   },
-   v6: {
-      name: 'V6 스포츠 (합성)',
-      idle: 780, redline: 7200,
-      ratios: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69], finalDrive: 3.42,
-      mix: { intake: 0.6, block: 1.0, outlet: 1.0 }, tone: 0.9, gain: 1.0,
-      synth: {
-         cylinders: 6,
-         intakeWaveguideLength: 120, exhaustWaveguideLength: 140, extractorWaveguideLength: 110,
-         intakeOpenReflectionFactor: 0.01, intakeClosedReflectionFactor: 0.95,
-         exhaustOpenReflectionFactor: 0.01, exhaustClosedReflectionFactor: 0.95,
-         ignitionTime: 0.02,
-         straightPipeWaveguideLength: 160, straightPipeReflectionFactor: 0.02,
-         mufflerElementsLength: [12, 18, 26, 34], action: 0.12,
-         outletWaveguideLength: 6, outletReflectionFactor: 0.01
-      }
-   },
-   v8: {
-      name: 'V8 머슬 (합성)',
-      idle: 700, redline: 6400,
-      ratios: [4.03, 2.36, 1.53, 1.15, 0.85, 0.67], finalDrive: 3.42,
-      mix: { intake: 0.5, block: 1.0, outlet: 1.2 }, tone: 0.75, gain: 1.0,
-      synth: {
-         cylinders: 8, firingSpread: 0.03,
-         intakeWaveguideLength: 140, exhaustWaveguideLength: 190, extractorWaveguideLength: 150,
-         intakeOpenReflectionFactor: 0.01, intakeClosedReflectionFactor: 0.95,
-         exhaustOpenReflectionFactor: 0.01, exhaustClosedReflectionFactor: 0.95,
-         ignitionTime: 0.026,
-         straightPipeWaveguideLength: 230, straightPipeReflectionFactor: 0.03,
-         mufflerElementsLength: [18, 27, 38, 50], action: 0.16,
-         outletWaveguideLength: 8, outletReflectionFactor: 0.02
-      }
-   }
 };
 
 // Shift behaviour. up/down: shift rpm at zero and full pedal (up's full-pedal value is a

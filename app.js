@@ -21,22 +21,11 @@ powertrain.mode = MODES[settings.mode] || MODES.normal;
 /* ---------------------------------------------------------------- audio */
 
 const audio = {
-   ctx: null, node: null,
+   ctx: null,
 
    async start () {
       if (!this.ctx) {
          const ctx = this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
-         await ctx.audioWorklet.addModule('engine-worklet.js');
-         this.node = new AudioWorkletNode(ctx, 'engine-sound-processor', {
-            numberOfInputs: 0, numberOfOutputs: 3, outputChannelCount: [1, 1, 1],
-            processorOptions: ENGINES.v6.synth
-         });
-         this.rpm = this.node.parameters.get('rpm');
-         this.throttle = this.node.parameters.get('throttle');
-
-         this.mix = [ctx.createGain(), ctx.createGain(), ctx.createGain()]; // intake, block, outlet
-         const synthBus = this.synthBus = ctx.createGain(); // brings the raw waveguide output to roughly +-1
-         this.mix.forEach((g, i) => { this.node.connect(g, i); g.connect(synthBus); });
          const sampleBus = this.sampleBus = ctx.createGain();
          this.sampler = new SamplePlayer(ctx, sampleBus);
 
@@ -44,8 +33,6 @@ const audio = {
          highpass.type = 'highpass'; highpass.frequency.value = 28;
          this.tone = ctx.createBiquadFilter();           // opens up with load and rpm
          this.tone.type = 'lowpass'; this.tone.Q.value = 0.4;
-         const body = ctx.createBiquadFilter();          // low-end weight
-         body.type = 'lowshelf'; body.frequency.value = 160; body.gain.value = 5;
          const shaper = ctx.createWaveShaper();          // soft saturation = exhaust rasp under load
          const curve = new Float32Array(2049);
          for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(1.6 * (i / 1024 - 1));
@@ -55,9 +42,7 @@ const audio = {
          this.master = ctx.createGain();
          this.master.gain.value = 0;
 
-         synthBus.connect(body).connect(highpass);
-         sampleBus.connect(highpass);
-         highpass.connect(this.tone).connect(shaper)
+         sampleBus.connect(highpass).connect(this.tone).connect(shaper)
             .connect(comp).connect(this.master).connect(ctx.destination);
          this.applyEngine();
       }
@@ -65,24 +50,11 @@ const audio = {
    },
 
    applyEngine () {
-      if (!this.node) return;
+      if (!this.ctx) return;
       const e = powertrain.engine;
-      if (e.samples) {
-         this.node.port.postMessage({ bypass: true });
-         this.synthBus.gain.value = 0;
-         this.sampleBus.gain.value = 0.7 * e.gain;
-         note('');
-         this.sampler.load(e.samples).catch((err) => note(err.message + ' (인터넷 연결 확인)'));
-      } else {
-         this.sampler.stop();
-         this.node.port.postMessage({ bypass: false });
-         this.node.port.postMessage(e.synth);
-         this.mix[0].gain.value = e.mix.intake;
-         this.mix[1].gain.value = e.mix.block;
-         this.mix[2].gain.value = e.mix.outlet;
-         this.sampleBus.gain.value = 0;
-         this.synthBus.gain.value = 0.16 * e.gain;
-      }
+      this.sampleBus.gain.value = 0.7 * e.gain;
+      note('');
+      this.sampler.load(e.samples).catch((err) => note(err.message + ' (인터넷 연결 확인)'));
    },
 
    update () {
@@ -91,8 +63,6 @@ const audio = {
       const e = powertrain.engine;
       const load = powertrain.load;
       const rev = clamp(powertrain.rpm / e.redline, 0, 1);
-      this.rpm.setTargetAtTime(powertrain.rpm, t, 0.02);
-      this.throttle.setTargetAtTime(load, t, 0.02);
       this.sampler.update(powertrain.rpm, t);
       this.tone.frequency.setTargetAtTime((900 + 5200 * load + 3800 * rev) * e.tone, t, 0.05);
       const level = powertrain.running ? (0.32 + 0.68 * Math.pow(load, 0.7)) * (0.7 + 0.3 * rev) : 0;
@@ -265,6 +235,8 @@ const A0 = Math.PI * 0.75, A1 = Math.PI * 2.25;   // 270 degree sweep, open at t
 const SPEED_MAX = 260;
 const shown = { speed: 0, rpm: 0 };               // eased values for smooth needles
 let tripKm = 0;
+let engineFlash = 0;
+let engineHit = null; // screen rectangle of the engine name, set while drawing
 
 function ringGradient (cx, cy, r) {
    const gr = g.createLinearGradient(cx, cy - r, cx, cy + r);
@@ -458,8 +430,19 @@ function draw () {
    g.font = `800 ${Math.round(20 * s)}px system-ui, sans-serif`;
    g.fillStyle = mode === 'sport' ? '#ff4a2a' : '#56b4ff';
    g.fillText(mode === 'sport' ? 'SPORT' : 'COMFORT', cx, oy + bh * 0.4);
-   g.fillStyle = '#9aa0a8'; g.font = `500 ${Math.round(15 * s)}px system-ui, sans-serif`;
-   g.fillText(e.name, cx, oy + bh * 0.48);
+   {
+      const ny = oy + bh * 0.48;
+      g.font = `600 ${Math.round(16 * s)}px system-ui, sans-serif`;
+      const label = e.name + '  ›';
+      const w = g.measureText(label).width + 26 * s, h = 30 * s;
+      const flash = clamp(1 - (performance.now() - engineFlash) / 400, 0, 1);
+      g.beginPath(); g.roundRect(cx - w / 2, ny - h / 2, w, h, h / 2);
+      g.fillStyle = `rgba(255,74,42,${0.08 + 0.35 * flash})`; g.fill();
+      g.strokeStyle = 'rgba(255,255,255,.16)'; g.lineWidth = 1; g.stroke();
+      g.fillStyle = '#e3e6ea'; g.fillText(label, cx, ny + 1 * s);
+      const pad = 10 * s;   // generous touch area
+      engineHit = { x0: cx - w / 2 - pad, x1: cx + w / 2 + pad, y0: ny - h / 2 - pad, y1: ny + h / 2 + pad };
+   }
 
    // link status dot
    const st = $('status').dataset.state;
@@ -488,11 +471,29 @@ draw();
 const sel = $('selEngine');
 for (const [key, e] of Object.entries(ENGINES)) sel.add(new Option(e.name, key));
 sel.value = settings.engine;
-sel.onchange = () => {
-   settings.engine = sel.value; save();
-   powertrain.setEngine(ENGINES[sel.value]);
+function selectEngine (key) {
+   settings.engine = key; save();
+   sel.value = key;
+   powertrain.setEngine(ENGINES[key]);
    audio.applyEngine();
-};
+}
+sel.onchange = () => selectEngine(sel.value);
+
+// tap the engine name in the middle of the cluster to step to the next engine
+canvas.addEventListener('click', (ev) => {
+   if (!engineHit) return;
+   const r = canvas.getBoundingClientRect();
+   let x = ev.clientX - r.left, y = ev.clientY - r.top;
+   const h = HUD[settings.hud] || HUD.off;            // undo the HUD mirror
+   if (h[1] < 0) x = r.width - x;
+   if (h[2] < 0) y = r.height - y;
+   const b = engineHit;
+   if (x < b.x0 || x > b.x1 || y < b.y0 || y > b.y1) return;
+   const keys = Object.keys(ENGINES);
+   const next = keys[(keys.indexOf(settings.engine) + 1) % keys.length];
+   selectEngine(next);
+   engineFlash = performance.now();
+});
 const selMode = $('selMode');
 for (const [key, m] of Object.entries(MODES)) selMode.add(new Option(m.name, key));
 selMode.value = MODES[settings.mode] ? settings.mode : 'normal';
