@@ -410,55 +410,116 @@ function drawRoad (cx, y0, y1, s) {
       g.lineTo(cx + wb, yAt(tb)); g.lineTo(cx - wb, yAt(tb)); g.closePath(); g.fill();
    }
 
-   if (carShow > 0.02) drawCar(cx, yAt(0.78), 46 * s, carShow);
+   if (carShow > 0.02) drawCar(cx, yAt(0.74), 64 * s, carShow);
 }
 
 // generic red electric sedan seen from behind (original drawing, no brand marks)
 function drawCar (cx, cy, w, alpha) {
    const h = w * 0.62;
-   const bob = Math.sin(performance.now() / 140) * 0.012 * w * Math.min(1, car.speedKph / 30);
+   const bob = Math.sin(performance.now() / 140) * 0.01 * w * Math.min(1, car.speedKph / 30);
+   const coasting = car.pedal < 0.02;
    g.save();
    g.globalAlpha = alpha;
    g.translate(cx, cy + bob);
-   // shadow
-   const sh = g.createRadialGradient(0, h * 0.5, 0, 0, h * 0.5, w * 0.75);
-   sh.addColorStop(0, 'rgba(0,0,0,.75)'); sh.addColorStop(1, 'rgba(0,0,0,0)');
-   g.fillStyle = sh; g.fillRect(-w, h * 0.2, w * 2, h * 0.7);
-   // tyres
-   g.fillStyle = '#0b0b0c';
-   g.beginPath(); g.roundRect(-w * 0.5, h * 0.18, w * 0.17, h * 0.34, w * 0.04); g.fill();
-   g.beginPath(); g.roundRect(w * 0.33, h * 0.18, w * 0.17, h * 0.34, w * 0.04); g.fill();
+
+   // ground shadow
+   const sh = g.createRadialGradient(0, h * 0.42, 0, 0, h * 0.42, w * 0.7);
+   sh.addColorStop(0, 'rgba(0,0,0,.85)'); sh.addColorStop(1, 'rgba(0,0,0,0)');
+   g.fillStyle = sh; g.beginPath(); g.ellipse(0, h * 0.42, w * 0.68, h * 0.16, 0, 0, Math.PI * 2); g.fill();
+
+   // tyres with a hint of rim
+   for (const x of [-0.5, 0.33]) {
+      g.fillStyle = '#08080a';
+      g.beginPath(); g.roundRect(w * x, h * 0.12, w * 0.17, h * 0.38, w * 0.045); g.fill();
+      g.fillStyle = '#2b2e33';
+      g.beginPath(); g.roundRect(w * (x + 0.035), h * 0.2, w * 0.1, h * 0.2, w * 0.02); g.fill();
+   }
+
+   // mirrors
+   g.fillStyle = '#9e0d15';
+   g.beginPath(); g.ellipse(-w * 0.47, -h * 0.3, w * 0.06, h * 0.045, -0.2, 0, Math.PI * 2); g.fill();
+   g.beginPath(); g.ellipse(w * 0.47, -h * 0.3, w * 0.06, h * 0.045, 0.2, 0, Math.PI * 2); g.fill();
+
    // body
-   const body = g.createLinearGradient(0, -h * 0.55, 0, h * 0.45);
-   body.addColorStop(0, '#ff5a5f'); body.addColorStop(0.45, '#d4161f'); body.addColorStop(1, '#5c060b');
+   const body = g.createLinearGradient(0, -h * 0.6, 0, h * 0.42);
+   body.addColorStop(0, '#ff6b6f'); body.addColorStop(0.35, '#e0222b'); body.addColorStop(0.7, '#a50f17'); body.addColorStop(1, '#4a0508');
    g.fillStyle = body;
    g.beginPath();
-   g.moveTo(-w * 0.3, -h * 0.55);
-   g.quadraticCurveTo(0, -h * 0.66, w * 0.3, -h * 0.55);    // roof
-   g.quadraticCurveTo(w * 0.42, -h * 0.2, w * 0.5, -h * 0.05); // rear pillar to hip
-   g.quadraticCurveTo(w * 0.55, h * 0.1, w * 0.5, h * 0.33);
-   g.lineTo(-w * 0.5, h * 0.33);
-   g.quadraticCurveTo(-w * 0.55, h * 0.1, -w * 0.5, -h * 0.05);
-   g.quadraticCurveTo(-w * 0.42, -h * 0.2, -w * 0.3, -h * 0.55);
+   g.moveTo(-w * 0.29, -h * 0.58);
+   g.quadraticCurveTo(0, -h * 0.68, w * 0.29, -h * 0.58);      // roof
+   g.quadraticCurveTo(w * 0.4, -h * 0.28, w * 0.52, -h * 0.1);  // C-pillar to hip
+   g.quadraticCurveTo(w * 0.58, h * 0.08, w * 0.52, h * 0.34);
+   g.quadraticCurveTo(0, h * 0.4, -w * 0.52, h * 0.34);
+   g.quadraticCurveTo(-w * 0.58, h * 0.08, -w * 0.52, -h * 0.1);
+   g.quadraticCurveTo(-w * 0.4, -h * 0.28, -w * 0.29, -h * 0.58);
    g.closePath(); g.fill();
+
+   // side light on the hips
+   const hip = g.createLinearGradient(-w * 0.55, 0, w * 0.55, 0);
+   hip.addColorStop(0, 'rgba(255,255,255,.18)'); hip.addColorStop(0.15, 'rgba(255,255,255,0)');
+   hip.addColorStop(0.85, 'rgba(255,255,255,0)'); hip.addColorStop(1, 'rgba(255,255,255,.12)');
+   g.fillStyle = hip; g.fill();
+
    // rear glass
-   const glass = g.createLinearGradient(0, -h * 0.55, 0, -h * 0.12);
-   glass.addColorStop(0, '#2a2f38'); glass.addColorStop(1, '#090a0d');
+   const glass = g.createLinearGradient(0, -h * 0.56, 0, -h * 0.16);
+   glass.addColorStop(0, '#3a414c'); glass.addColorStop(0.5, '#141820'); glass.addColorStop(1, '#06070a');
    g.fillStyle = glass;
    g.beginPath();
-   g.moveTo(-w * 0.25, -h * 0.5);
-   g.quadraticCurveTo(0, -h * 0.58, w * 0.25, -h * 0.5);
-   g.lineTo(w * 0.36, -h * 0.14); g.lineTo(-w * 0.36, -h * 0.14);
+   g.moveTo(-w * 0.24, -h * 0.53);
+   g.quadraticCurveTo(0, -h * 0.61, w * 0.24, -h * 0.53);
+   g.lineTo(w * 0.36, -h * 0.17);
+   g.quadraticCurveTo(0, -h * 0.13, -w * 0.36, -h * 0.17);
    g.closePath(); g.fill();
-   // tail lights
-   g.save(); g.shadowColor = '#ff2a1a'; g.shadowBlur = w * 0.18 * (0.6 + 0.4 * (car.pedal < 0.02 ? 1 : 0.5));
+   // glass reflection streak
+   g.fillStyle = 'rgba(255,255,255,.12)';
+   g.beginPath();
+   g.moveTo(-w * 0.12, -h * 0.55); g.lineTo(-w * 0.03, -h * 0.55); g.lineTo(-w * 0.18, -h * 0.18); g.lineTo(-w * 0.27, -h * 0.18);
+   g.closePath(); g.fill();
+   // roof highlight
+   g.strokeStyle = 'rgba(255,200,200,.45)'; g.lineWidth = w * 0.012;
+   g.beginPath(); g.moveTo(-w * 0.2, -h * 0.6); g.quadraticCurveTo(0, -h * 0.665, w * 0.2, -h * 0.6); g.stroke();
+
+   // trunk lip / spoiler line
+   g.strokeStyle = 'rgba(0,0,0,.4)'; g.lineWidth = w * 0.012;
+   g.beginPath(); g.moveTo(-w * 0.42, -h * 0.12); g.quadraticCurveTo(0, -h * 0.07, w * 0.42, -h * 0.12); g.stroke();
+
+   // tail lights: wrap-around clusters joined by a thin light strip
+   const glow = coasting ? 1 : 0.55;
+   g.save();
+   g.shadowColor = '#ff2a1a'; g.shadowBlur = w * 0.2 * glow;
    g.fillStyle = '#ff3b24';
-   g.beginPath(); g.roundRect(-w * 0.48, -h * 0.06, w * 0.24, h * 0.07, h * 0.03); g.fill();
-   g.beginPath(); g.roundRect(w * 0.24, -h * 0.06, w * 0.24, h * 0.07, h * 0.03); g.fill();
+   g.beginPath();
+   g.moveTo(-w * 0.53, -h * 0.06); g.lineTo(-w * 0.24, -h * 0.03); g.lineTo(-w * 0.26, h * 0.04); g.lineTo(-w * 0.52, h * 0.04);
+   g.closePath(); g.fill();
+   g.beginPath();
+   g.moveTo(w * 0.53, -h * 0.06); g.lineTo(w * 0.24, -h * 0.03); g.lineTo(w * 0.26, h * 0.04); g.lineTo(w * 0.52, h * 0.04);
+   g.closePath(); g.fill();
+   g.fillStyle = `rgba(255,90,60,${0.45 + 0.4 * glow})`;
+   g.fillRect(-w * 0.24, -h * 0.015, w * 0.48, h * 0.018);
    g.restore();
-   // bumper line
-   g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = w * 0.015;
-   g.beginPath(); g.moveTo(-w * 0.44, h * 0.2); g.lineTo(w * 0.44, h * 0.2); g.stroke();
+   // light inner detail
+   g.fillStyle = '#ffd3c9';
+   g.fillRect(-w * 0.48, -h * 0.025, w * 0.13, h * 0.014);
+   g.fillRect(w * 0.35, -h * 0.025, w * 0.13, h * 0.014);
+
+   // plate recess
+   g.fillStyle = 'rgba(0,0,0,.35)';
+   g.beginPath(); g.roundRect(-w * 0.13, h * 0.08, w * 0.26, h * 0.1, w * 0.015); g.fill();
+   g.fillStyle = 'rgba(230,232,236,.85)';
+   g.beginPath(); g.roundRect(-w * 0.11, h * 0.095, w * 0.22, h * 0.07, w * 0.01); g.fill();
+
+   // diffuser and reflectors
+   g.fillStyle = '#121316';
+   g.beginPath();
+   g.moveTo(-w * 0.44, h * 0.24); g.lineTo(w * 0.44, h * 0.24); g.lineTo(w * 0.4, h * 0.36); g.lineTo(-w * 0.4, h * 0.36);
+   g.closePath(); g.fill();
+   g.strokeStyle = '#26282d'; g.lineWidth = w * 0.008;
+   for (const x of [-0.18, -0.06, 0.06, 0.18]) {
+      g.beginPath(); g.moveTo(w * x, h * 0.25); g.lineTo(w * x * 0.95, h * 0.35); g.stroke();
+   }
+   g.fillStyle = '#7a0b10';
+   g.fillRect(-w * 0.43, h * 0.2, w * 0.07, h * 0.025);
+   g.fillRect(w * 0.36, h * 0.2, w * 0.07, h * 0.025);
    g.restore();
 }
 
