@@ -1,6 +1,6 @@
-import { ENGINES, MODES, Powertrain } from './powertrain.js?v=27';
-import { TeslaObdLink } from './obd.js?v=27';
-import { SamplePlayer } from './sampler.js?v=27';
+import { ENGINES, MODES, Powertrain } from './powertrain.js?v=28';
+import { TeslaObdLink } from './obd.js?v=28';
+import { SamplePlayer } from './sampler.js?v=28';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -542,43 +542,261 @@ function drawCar (cx, cy, w, alpha) {
    g.restore();
 }
 
-function draw () {
-   requestAnimationFrame(draw);
-   const dpr = Math.min(3, window.devicePixelRatio || 1);
-   const W = canvas.clientWidth, H = canvas.clientHeight;
-   if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
-      canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-   }
-   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+/* ---------------------------------------------------------------- views */
+// Every view draws into a 1050 x 500 unit box (c.s = pixels per unit, origin c.ox / c.oy).
 
-   // layout box with a 2.1 : 1 aspect, centred
-   const bw = Math.min(W, H * 2.1), bh = bw / 2.1;
-   const ox = (W - bw) / 2, oy = (H - bh) / 2;
+const F = (c, px, weight = 600, mono = false) => `${weight} ${Math.max(1, Math.round(px * c.s))}px ${mono ? 'ui-monospace, monospace' : 'system-ui, sans-serif'}`;
+function txt (c, str, x, y, px, color, { weight = 600, align = 'center', mono = false } = {}) {
+   g.font = F(c, px, weight, mono); g.fillStyle = color; g.textAlign = align; g.textBaseline = 'middle';
+   g.fillText(str, c.ox + x * c.s, c.oy + y * c.s);
+}
+const X = (c, x) => c.ox + x * c.s, Y = (c, y) => c.oy + y * c.s;
+
+// tappable engine name
+function engineChip (c, x, y, dark = true) {
+   const s = c.s, cx = X(c, x), ny = Y(c, y);
+   g.font = F(c, 16); g.textAlign = 'center'; g.textBaseline = 'middle';
+   const label = c.e.name + '  ›';
+   const w = g.measureText(label).width + 26 * s, h = 30 * s;
+   const flash = clamp(1 - (performance.now() - engineFlash) / 400, 0, 1);
+   g.beginPath(); g.roundRect(cx - w / 2, ny - h / 2, w, h, h / 2);
+   g.fillStyle = `rgba(255,74,42,${0.08 + 0.35 * flash})`; g.fill();
+   g.strokeStyle = dark ? 'rgba(255,255,255,.16)' : 'rgba(0,0,0,.18)'; g.lineWidth = 1; g.stroke();
+   g.fillStyle = dark ? '#e3e6ea' : '#20242a'; g.fillText(label, cx, ny + 1 * s);
+   const pad = 10 * s;
+   engineHit = { x0: cx - w / 2 - pad, x1: cx + w / 2 + pad, y0: ny - h / 2 - pad, y1: ny + h / 2 + pad };
+}
+
+// 270 degree ring: track plus a coloured value arc
+function ring (c, x, y, r, frac, color, width = 10, track = 'rgba(255,255,255,.1)') {
+   const cx = X(c, x), cy = Y(c, y), R = r * c.s;
+   g.lineCap = 'round'; g.lineWidth = width * c.s;
+   g.beginPath(); g.arc(cx, cy, R, A0, A1); g.strokeStyle = track; g.stroke();
+   if (frac != null && frac > 0.002) {
+      g.beginPath(); g.arc(cx, cy, R, A0, A0 + (A1 - A0) * clamp(frac, 0, 1)); g.strokeStyle = color; g.stroke();
+   }
+   g.lineCap = 'butt';
+}
+
+// horizontal bar with a value fill
+function bar (c, x, y, w, h, frac, color, track = 'rgba(255,255,255,.1)') {
+   g.beginPath(); g.roundRect(X(c, x), Y(c, y), w * c.s, h * c.s, h * c.s / 2); g.fillStyle = track; g.fill();
+   if (frac != null && frac > 0.002) {
+      g.beginPath(); g.roundRect(X(c, x), Y(c, y), Math.max(h, w * clamp(frac, 0, 1)) * c.s, h * c.s, h * c.s / 2);
+      g.fillStyle = color; g.fill();
+   }
+}
+
+function statusDot (c, x, y, color = '#7d848e') {
+   const st = $('status').dataset.state;
+   const dotColor = { live: '#30d158', demo: '#30d158', connecting: '#ff8a1f', connected: '#ff8a1f', error: '#ff3b2f' }[st] || '#4a525d';
+   g.beginPath(); g.arc(X(c, x), Y(c, y), 4.5 * c.s, 0, Math.PI * 2); g.fillStyle = dotColor; g.fill();
+   txt(c, source === 'obd' ? 'OBD' : source === 'demo' ? 'DEMO' : 'OFF', x + 10, y, 13, color, { align: 'left' });
+}
+
+// P R N D row with the current position lit
+function prnd (c, x, y, px, on, off, gap = 1.5) {
+   ['P', 'R', 'N', 'D'].forEach((k, i) => txt(c, k, x + i * px * gap, y, px, k === c.drive ? on : off, { weight: k === c.drive ? 800 : 600 }));
+}
+
+const socColor = (v) => v == null ? '#4a525d' : v < 0.15 ? '#ff3b2f' : v < 0.3 ? '#ff8a1f' : '#30d158';
+const tempColor = (t) => t == null ? '#4a525d' : t > 50 ? '#ff3b2f' : t < 10 ? '#56b4ff' : '#ffb347';
+
+/* -- view: road. Big speed on the left, the road in the middle, the car's data on the right */
+function viewRoad (c) {
+   const e = c.e, hot = shown.rpm > e.redline * 0.9;
+   txt(c, String(Math.round(car.speedKph)), 205, 190, 170, '#f4f6f8', { weight: 700 });
+   txt(c, 'km/h', 205, 290, 22, '#7d848e', { weight: 500 });
+   // rev bar
+   bar(c, 60, 335, 290, 14, shown.rpm / c.rpmMax, hot ? '#ff3b2f' : '#ff7a3a');
+   g.fillStyle = 'rgba(255,59,47,.55)';
+   g.fillRect(X(c, 60 + 290 * e.redline / c.rpmMax), Y(c, 331), 2 * c.s, 22 * c.s);
+   txt(c, String(Math.round(shown.rpm / 10) * 10) + ' rpm', 60, 372, 18, '#aeb4bd', { align: 'left', mono: true });
+   txt(c, c.gearText, 350, 372, 22, '#f4f6f8', { align: 'right', weight: 800 });
+   bar(c, 60, 400, 290, 6, car.pedal, '#56b4ff');
+   txt(c, '페달 ' + Math.round(car.pedal * 100) + '%', 60, 422, 13, '#7d848e', { align: 'left' });
+
+   if (car.autopilot) txt(c, 'AUTOPILOT', 525, 62, 18, '#56b4ff', { weight: 800 });
+   else txt(c, c.modeName, 525, 62, 18, c.sport ? '#ff4a2a' : '#56b4ff', { weight: 800 });
+   engineChip(c, 525, 98);
+   drawRoad(X(c, 525), Y(c, 130), Y(c, 452), c.s * 1.9);
+
+   // right column
+   txt(c, c.clock, 990, 62, 24, '#d8dce1', { align: 'right' });
+   prnd(c, 730, 62, 22, '#f4f6f8', '#4a525d');
+   const rx = 720, rw = 270;
+   txt(c, '배터리', rx, 132, 14, '#7d848e', { align: 'left' });
+   txt(c, c.soc == null ? '--%' : Math.round(c.soc * 100) + '%', rx + rw, 132, 20, '#f4f6f8', { align: 'right', weight: 700 });
+   bar(c, rx, 150, rw, 12, c.soc, socColor(c.soc));
+   txt(c, '주행 가능', rx, 200, 14, '#7d848e', { align: 'left' });
+   txt(c, c.range + ' km', rx + rw, 200, 26, '#f4f6f8', { align: 'right', weight: 700 });
+   txt(c, '배터리 온도', rx, 250, 14, '#7d848e', { align: 'left' });
+   txt(c, c.temp == null ? '--°C' : Math.round(c.temp) + '°C', rx + rw, 250, 26, tempColor(c.temp), { align: 'right', weight: 700 });
+   txt(c, '트립', rx, 300, 14, '#7d848e', { align: 'left' });
+   txt(c, c.trip.toFixed(1) + ' km', rx + rw, 300, 26, '#f4f6f8', { align: 'right', weight: 700 });
+   txt(c, '엔진 부하', rx, 350, 14, '#7d848e', { align: 'left' });
+   bar(c, rx + 90, 344, rw - 90, 10, powertrain.load, '#ff7a3a');
+   txt(c, 'ODO ' + c.total + ' km', rx + rw, 420, 14, '#7d848e', { align: 'right', mono: true });
+   statusDot(c, rx + 4, 420);
+}
+
+/* -- view: rings. Speed and revs in the middle ring, the rest in small rings around it */
+function viewRings (c) {
+   const e = c.e;
+   // centre: speed outside, revs inside
+   ring(c, 525, 240, 178, shown.speed / SPEED_MAX, '#56b4ff', 14);
+   ring(c, 525, 240, 152, shown.rpm / c.rpmMax, shown.rpm > e.redline * 0.9 ? '#ff3b2f' : '#ff7a3a', 9);
+   txt(c, String(Math.round(car.speedKph)), 525, 215, 110, '#f4f6f8', { weight: 700 });
+   txt(c, 'km/h', 525, 285, 18, '#7d848e', { weight: 500 });
+   txt(c, c.gearText, 525, 345, 34, '#f4f6f8', { weight: 800 });
+   txt(c, String(Math.round(shown.rpm / 10) * 10) + ' rpm', 525, 386, 16, '#aeb4bd', { mono: true });
+
+   // inner left: trip computer
+   ring(c, 268, 250, 104, null, '#fff', 4);
+   txt(c, '주행', 268, 188, 14, '#7d848e');
+   txt(c, c.trip.toFixed(1) + ' km', 268, 222, 26, '#f4f6f8', { weight: 700 });
+   txt(c, 'TRIP', 268, 246, 11, '#7d848e');
+   txt(c, c.total, 268, 280, 20, '#d8dce1', { mono: true });
+   txt(c, 'ODO km', 268, 302, 11, '#7d848e');
+   // far left: battery temperature
+   ring(c, 88, 250, 62, c.temp == null ? null : c.temp / 60, tempColor(c.temp), 7);
+   txt(c, c.temp == null ? '--°' : Math.round(c.temp) + '°C', 88, 246, 26, '#f4f6f8', { weight: 700 });
+   txt(c, '배터리 온도', 88, 334, 12, '#7d848e');
+   // inner right: battery
+   ring(c, 782, 250, 104, c.soc, socColor(c.soc), 9);
+   txt(c, c.soc == null ? '--' : Math.round(c.soc * 100) + '%', 782, 226, 40, '#f4f6f8', { weight: 700 });
+   txt(c, c.range + ' km', 782, 272, 22, '#d8dce1', { weight: 600 });
+   txt(c, '주행 가능', 782, 298, 11, '#7d848e');
+   // far right: clock
+   ring(c, 962, 250, 62, (new Date().getSeconds()) / 60, '#7d848e', 4);
+   txt(c, c.clock, 962, 246, 26, '#f4f6f8', { weight: 700 });
+   txt(c, c.modeName, 962, 334, 12, c.sport ? '#ff4a2a' : '#56b4ff', { weight: 800 });
+
+   // top and bottom rows
+   engineChip(c, 525, 428);
+   if (car.autopilot) txt(c, 'AUTOPILOT', 268, 110, 14, '#56b4ff', { weight: 800 });
+   prnd(c, 730, 110, 18, '#f4f6f8', '#4a525d');
+   txt(c, '페달', 180, 462, 12, '#7d848e', { align: 'right' });
+   bar(c, 190, 457, 290, 8, car.pedal, '#56b4ff');
+   txt(c, '부하', 580, 462, 12, '#7d848e', { align: 'right' });
+   bar(c, 590, 457, 290, 8, powertrain.load, '#ff7a3a');
+   statusDot(c, 60, 110);
+}
+
+/* -- view: day. Light theme, speed left, the road on a dark panel, data cards right */
+function viewDay (c) {
+   const ink = '#16191e', dim = '#6b7280', track = 'rgba(0,0,0,.1)';
+   g.fillStyle = '#e9edf2'; g.fillRect(0, 0, c.W, c.H);
+   txt(c, String(Math.round(car.speedKph)), 190, 200, 170, ink, { weight: 700 });
+   txt(c, 'km/h', 190, 300, 22, dim, { weight: 500 });
+   bar(c, 50, 340, 280, 12, shown.rpm / c.rpmMax, shown.rpm > c.e.redline * 0.9 ? '#e0281c' : '#ff7a3a', track);
+   txt(c, String(Math.round(shown.rpm / 10) * 10) + ' rpm', 50, 374, 18, dim, { align: 'left', mono: true });
+   txt(c, c.gearText, 330, 374, 22, ink, { align: 'right', weight: 800 });
+   txt(c, c.clock, 50, 438, 24, ink, { align: 'left' });
+   prnd(c, 150, 438, 20, ink, '#b3bac4');
+
+   // road on a dark panel
+   g.beginPath(); g.roundRect(X(c, 370), Y(c, 28), 330 * c.s, 444 * c.s, 26 * c.s); g.fillStyle = '#0b0d10'; g.fill();
+   g.save(); g.clip();
+   txt(c, car.autopilot ? 'AUTOPILOT' : c.modeName, 535, 62, 16, car.autopilot || !c.sport ? '#56b4ff' : '#ff4a2a', { weight: 800 });
+   engineChip(c, 535, 100);
+   drawRoad(X(c, 535), Y(c, 135), Y(c, 455), c.s * 1.6);
+   g.restore();
+
+   const card = (y, label, value, frac, color) => {
+      g.beginPath(); g.roundRect(X(c, 730), Y(c, y), 270 * c.s, 78 * c.s, 16 * c.s); g.fillStyle = '#fff'; g.fill();
+      txt(c, label, 750, y + 24, 13, dim, { align: 'left' });
+      txt(c, value, 980, y + 30, 26, ink, { align: 'right', weight: 700 });
+      bar(c, 750, y + 56, 230, 7, frac, color, track);
+   };
+   card(28, '배터리 · ' + c.range + ' km', c.soc == null ? '--%' : Math.round(c.soc * 100) + '%', c.soc, socColor(c.soc));
+   card(118, '배터리 온도', c.temp == null ? '--°C' : Math.round(c.temp) + '°C', c.temp == null ? null : c.temp / 60, tempColor(c.temp));
+   card(208, '페달', Math.round(car.pedal * 100) + '%', car.pedal, '#2f8fe6');
+   card(298, '엔진 부하', Math.round(powertrain.load * 100) + '%', powertrain.load, '#ff7a3a');
+   txt(c, 'TRIP ' + c.trip.toFixed(1) + ' km', 750, 410, 15, ink, { align: 'left', weight: 700 });
+   txt(c, 'ODO ' + c.total + ' km', 750, 438, 13, dim, { align: 'left', mono: true });
+   statusDot(c, 290, 438, dim);
+}
+
+/* -- view: data. Every value the app knows, plus the last minute as a graph */
+const history = [];
+let lastSample = 0;
+function sampleHistory () {
+   const now = performance.now();
+   if (now - lastSample < 250) return;
+   lastSample = now;
+   history.push([car.speedKph, powertrain.rpm, car.pedal]);
+   if (history.length > 240) history.shift();
+}
+function viewData (c) {
+   const e = c.e;
+   txt(c, '차량 정보', 210, 40, 20, '#f4f6f8', { align: 'left', weight: 700 });
+   txt(c, c.clock, 985, 40, 20, '#d8dce1', { align: 'right' });
+   engineChip(c, 800, 40);
+   const ap = car.autopilot ? '켜짐' : '꺼짐';
+   const link = source === 'obd' ? 'OBD 수신' : source === 'demo' ? '데모' : '꺼짐';
+   const cells = [
+      ['속도', Math.round(car.speedKph) + '', 'km/h', '#f4f6f8'],
+      ['엔진 회전', Math.round(shown.rpm / 10) * 10 + '', 'rpm', shown.rpm > e.redline * 0.9 ? '#ff3b2f' : '#f4f6f8'],
+      ['기어', c.gearText, c.drive, '#f4f6f8'],
+      ['주행 모드', c.sport ? '스포츠' : '일반', '', c.sport ? '#ff4a2a' : '#56b4ff'],
+      ['가속 페달', Math.round(car.pedal * 100) + '', '%', '#56b4ff'],
+      ['엔진 부하', Math.round(powertrain.load * 100) + '', '%', '#ff7a3a'],
+      ['배터리', c.soc == null ? '--' : Math.round(c.soc * 100) + '', '%', socColor(c.soc)],
+      ['주행 가능', c.range, 'km', '#f4f6f8'],
+      ['배터리 온도', c.temp == null ? '--' : c.temp.toFixed(1), '°C', tempColor(c.temp)],
+      ['총 주행', c.total, 'km', '#d8dce1'],
+      ['트립', c.trip.toFixed(1), 'km', '#d8dce1'],
+      ['오토파일럿', ap, link, car.autopilot ? '#56b4ff' : '#7d848e']
+   ];
+   const cw = 240, ch = 72, gx = 10, gy = 8, x0 = 30, y0 = 70;
+   cells.forEach(([label, value, unit, color], i) => {
+      const x = x0 + (i % 4) * (cw + gx), y = y0 + Math.floor(i / 4) * (ch + gy);
+      g.beginPath(); g.roundRect(X(c, x), Y(c, y), cw * c.s, ch * c.s, 12 * c.s); g.fillStyle = 'rgba(255,255,255,.06)'; g.fill();
+      txt(c, label, x + 14, y + 20, 12, '#7d848e', { align: 'left' });
+      txt(c, value, x + 14, y + 48, 26, color, { align: 'left', weight: 700 });
+      txt(c, unit, x + cw - 14, y + 50, 13, '#7d848e', { align: 'right' });
+   });
+   // last minute: speed (blue) and revs (orange)
+   const gx0 = 30, gy0 = 318, gw = 990, gh = 150;
+   g.beginPath(); g.roundRect(X(c, gx0), Y(c, gy0), gw * c.s, gh * c.s, 12 * c.s); g.fillStyle = 'rgba(255,255,255,.04)'; g.fill();
+   const line = (idx, max, color) => {
+      if (history.length < 2) return;
+      g.beginPath();
+      history.forEach((h, i) => {
+         const x = X(c, gx0 + 10 + (gw - 20) * (i + 240 - history.length) / 239);
+         const y = Y(c, gy0 + gh - 12 - (gh - 28) * clamp(h[idx] / max, 0, 1));
+         i ? g.lineTo(x, y) : g.moveTo(x, y);
+      });
+      g.strokeStyle = color; g.lineWidth = 2 * c.s; g.lineJoin = 'round'; g.stroke();
+   };
+   line(1, c.rpmMax, '#ff7a3a'); line(0, SPEED_MAX, '#56b4ff');
+   txt(c, '최근 1분', gx0 + 14, gy0 + 16, 12, '#7d848e', { align: 'left' });
+   txt(c, '속도', gx0 + gw - 70, gy0 + 16, 12, '#56b4ff', { align: 'right' });
+   txt(c, 'rpm', gx0 + gw - 14, gy0 + 16, 12, '#ff7a3a', { align: 'right' });
+}
+
+/* -- view: classic twin dials */
+function viewClassic (c) {
+   const { W, H, bw, bh, ox, oy, s, e, soc, temp } = c;
    const r = bh * 0.4;
    const cyD = oy + bh * 0.47;
    const cxL = ox + bw * 0.25, cxR = ox + bw * 0.75;
-   const s = r / 200;
 
    // ambient floor glow
    const floor = g.createRadialGradient(ox + bw / 2, oy + bh * 1.05, 0, ox + bw / 2, oy + bh * 1.05, bw * 0.55);
    floor.addColorStop(0, 'rgba(255,40,20,.18)'); floor.addColorStop(1, 'rgba(255,40,20,0)');
    g.fillStyle = floor; g.fillRect(0, 0, W, H);
 
-   const e = powertrain.engine;
-   shown.speed += (car.speedKph - shown.speed) * 0.25;
-   shown.rpm += (powertrain.rpm - shown.rpm) * 0.35;
    const rpmMax = Math.ceil((e.redline + 600) / 1000) * 1000;
 
    // side arcs: pedal on the far left, engine load on the far right
    // battery state of charge drawn like a fuel gauge, with the car's remaining range
-   const soc = car.soc != null ? car.soc : (source === 'demo' ? 0.72 : null);
    const range = car.rangeKm != null ? Math.round(car.rangeKm) + '' : '---';
    sideGauge({ cx: cxL, cy: cyD, r: r * 1.13, from: Math.PI * 0.72, to: Math.PI * 0.96, ccw: false,
                value: soc, marks: [[0, 'E'], [0.5, ''], [1, 'F']], warnBelow: 0.15, icon: '🔋',
                caption: [range, 'km'] });
    // battery pack temperature drawn like a coolant gauge (C .. H, 0..60 C)
-   const temp = car.battTempC != null ? car.battTempC : (source === 'demo' ? 28 : null);
    sideGauge({ cx: cxR, cy: cyD, r: r * 1.13, from: Math.PI * 0.28, to: Math.PI * 0.04, ccw: true,
                value: temp == null ? null : (temp - 0) / 60, marks: [[0, 'C'], [0.5, ''], [1, 'H']],
                warnAbove: 0.83, icon: '🌡',
@@ -642,6 +860,92 @@ function draw () {
    const trip = car.odometerKm != null && settings.tripStart != null ? car.odometerKm - settings.tripStart : tripKm;
    g.fillText('TOTAL ' + total + ' km     TRIP ' + trip.toFixed(1).padStart(6, '0') + ' km', cx, oy + bh * 0.97);
 }
+
+const VIEWS = {
+   classic: ['트윈 다이얼', viewClassic],
+   road: ['로드 뷰', viewRoad],
+   rings: ['멀티 링', viewRings],
+   day: ['데이 라이트', viewDay],
+   data: ['차량 정보', viewData]
+};
+const VIEW_KEYS = Object.keys(VIEWS);
+let slide = null;       // { from, dir, t0 } while one view slides out and the next slides in
+let viewFlash = 0;
+function setView (key, dir = 1) {
+   if (!VIEWS[key] || key === settings.view) return;
+   slide = { from: VIEWS[settings.view] ? settings.view : 'classic', dir, t0: performance.now() };
+   settings.view = key; save();
+   viewFlash = performance.now();
+   const sel = $('selView'); if (sel) sel.value = key;
+}
+function stepView (dir) {
+   const i = VIEW_KEYS.indexOf(VIEWS[settings.view] ? settings.view : 'classic');
+   setView(VIEW_KEYS[(i + dir + VIEW_KEYS.length) % VIEW_KEYS.length], dir);
+}
+
+function draw () {
+   requestAnimationFrame(draw);
+   const dpr = Math.min(3, window.devicePixelRatio || 1);
+   const W = canvas.clientWidth, H = canvas.clientHeight;
+   if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+      canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+   }
+   g.setTransform(dpr, 0, 0, dpr, 0, 0);
+   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+
+   // layout box with a 2.1 : 1 aspect, centred
+   const bw = Math.min(W, H * 2.1), bh = bw / 2.1;
+   const ox = (W - bw) / 2, oy = (H - bh) / 2;
+   const e = powertrain.engine;
+   shown.speed += (car.speedKph - shown.speed) * 0.25;
+   shown.rpm += (powertrain.rpm - shown.rpm) * 0.35;
+   sampleHistory();
+   const drive = source === 'none' ? 'P' : car.gear;
+   const sport = settings.mode === 'sport';
+   const c = {
+      W, H, bw, bh, ox, oy, s: bh / 500, e, drive, sport,
+      rpmMax: Math.ceil((e.redline + 600) / 1000) * 1000,
+      soc: car.soc != null ? car.soc : (source === 'demo' ? 0.72 : null),
+      temp: car.battTempC != null ? car.battTempC : (source === 'demo' ? 28 : null),
+      range: car.rangeKm != null ? Math.round(car.rangeKm) + '' : '---',
+      gearText: !powertrain.running ? '–' : drive === 'D' ? 'D' + (powertrain.gear + 1) : drive,
+      total: car.odometerKm != null ? Math.floor(car.odometerKm).toString().padStart(6, '0') : '------',
+      trip: car.odometerKm != null && settings.tripStart != null ? car.odometerKm - settings.tripStart : tripKm,
+      clock: new Date().toTimeString().slice(0, 5),
+      modeName: sport ? 'SPORT' : 'COMFORT'
+   };
+   const key = VIEWS[settings.view] ? settings.view : 'classic';
+   engineHit = null;
+   const paint = (k, dx) => {
+      g.save(); g.translate(dx, 0);
+      g.beginPath(); g.rect(0, 0, W, H); g.clip();
+      g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+      VIEWS[k][1](c);
+      g.restore();
+   };
+   const p = slide ? clamp((performance.now() - slide.t0) / 280, 0, 1) : 1;
+   if (slide && p < 1) {
+      const ease = 1 - Math.pow(1 - p, 3);
+      paint(slide.from, -slide.dir * W * ease);
+      paint(key, slide.dir * W * (1 - ease));
+      engineHit = null;
+   } else { slide = null; paint(key, 0); }
+
+   // page dots, and the view's name for a moment after switching
+   const fade = clamp(1 - (performance.now() - viewFlash - 1200) / 500, 0, 1);
+   const light = key === 'day';
+   VIEW_KEYS.forEach((k, i) => {
+      g.beginPath(); g.arc(W / 2 + (i - (VIEW_KEYS.length - 1) / 2) * 12, H - 7, k === key ? 3 : 2, 0, Math.PI * 2);
+      g.fillStyle = light ? (k === key ? '#16191e' : 'rgba(0,0,0,.25)') : (k === key ? '#f4f6f8' : 'rgba(255,255,255,.25)'); g.fill();
+   });
+   if (fade > 0) {
+      g.globalAlpha = fade; g.font = '700 15px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      const label = VIEWS[key][0], w = g.measureText(label).width + 28;
+      g.beginPath(); g.roundRect(W / 2 - w / 2, H - 50, w, 30, 15); g.fillStyle = 'rgba(20,22,26,.85)'; g.fill();
+      g.fillStyle = '#f4f6f8'; g.fillText(label, W / 2, H - 34);
+      g.globalAlpha = 1;
+   }
+}
 draw();
 
 /* ------------------------------------------------------------------- UI */
@@ -672,6 +976,23 @@ canvas.addEventListener('click', (ev) => {
    selectEngine(next);
    engineFlash = performance.now();
 });
+const selView = $('selView');
+for (const [key, v] of Object.entries(VIEWS)) selView.add(new Option(v[0], key));
+selView.value = VIEWS[settings.view] ? settings.view : 'classic';
+selView.onchange = () => setView(selView.value, 1);
+$('btnView').onclick = () => { stepView(1); openSheet(false); };
+// swipe left / right on the cluster to change the view
+let swipe = null;
+canvas.addEventListener('pointerdown', (ev) => { swipe = { x: ev.clientX, y: ev.clientY, t: performance.now() }; });
+canvas.addEventListener('pointerup', (ev) => {
+   if (!swipe) return;
+   const dx = ev.clientX - swipe.x, dy = ev.clientY - swipe.y, quick = performance.now() - swipe.t < 800;
+   swipe = null;
+   if (!quick || Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+   const mirrored = (HUD[settings.hud] || HUD.off)[1] < 0;
+   stepView((dx < 0 ? 1 : -1) * (mirrored ? -1 : 1));
+});
+canvas.addEventListener('pointercancel', () => { swipe = null; });
 const selMode = $('selMode');
 for (const [key, m] of Object.entries(MODES)) selMode.add(new Option(m.name, key));
 selMode.value = MODES[settings.mode] ? settings.mode : 'normal';
