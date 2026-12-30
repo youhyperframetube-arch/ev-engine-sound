@@ -1,6 +1,6 @@
-import { ENGINES, MODES, Powertrain } from './powertrain.js?v=25';
-import { TeslaObdLink } from './obd.js?v=25';
-import { SamplePlayer } from './sampler.js?v=25';
+import { ENGINES, MODES, Powertrain } from './powertrain.js?v=26';
+import { TeslaObdLink } from './obd.js?v=26';
+import { SamplePlayer } from './sampler.js?v=26';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));

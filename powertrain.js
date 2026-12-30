@@ -4,32 +4,32 @@
 export const ENGINES = {
    'b-v8': {
       name: 'V8 스포츠', idle: 800, redline: 7000,
-      ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67], finalDrive: 3.15,
+      ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67], finalDrive: 5.2,
       samples: { prefix: 'b-v8', count: 7 }, tone: 1.0, gain: 1.0
    },
    'exh': {
       name: 'V8 6.6L 핫로드', idle: 750, redline: 6500,
-      ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67], finalDrive: 3.15,
+      ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67], finalDrive: 5.2,
       samples: { prefix: 'exh', count: 9 }, tone: 1.0, gain: 1.0
    },
    'v8f': {
       name: 'V8 트윈터보 고회전', idle: 900, redline: 9000,
-      ratios: [3.9, 2.6, 1.9, 1.48, 1.2, 1.0, 0.84, 0.69], finalDrive: 3.7,
+      ratios: [3.9, 2.6, 1.9, 1.48, 1.2, 1.0, 0.84, 0.69], finalDrive: 5.2,
       samples: { prefix: 'v8f', count: 10 }, tone: 1.0, gain: 1.0
    },
    'v12d': {
       name: 'V12', idle: 900, redline: 9200,
-      ratios: [3.9, 2.6, 1.9, 1.48, 1.2, 1.0, 0.84, 0.69], finalDrive: 3.7,
+      ratios: [3.9, 2.6, 1.9, 1.48, 1.2, 1.0, 0.84, 0.69], finalDrive: 5.2,
       samples: { prefix: 'v12d', count: 10 }, tone: 1.0, gain: 1.0
    },
    'b-i6r': {
       name: '직렬 6기통', idle: 800, redline: 7600,
-      ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67], finalDrive: 3.15,
+      ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67], finalDrive: 5.2,
       samples: { prefix: 'b-i6r', count: 8 }, tone: 1.0, gain: 1.0
    },
    'su-ss': {
       name: '복서 4기통 터보', idle: 850, redline: 7500,
-      ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67], finalDrive: 3.45,
+      ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67], finalDrive: 5.2,
       samples: { prefix: 'su-ss', count: 8 }, tone: 1.0, gain: 1.0
    },
 };
@@ -46,10 +46,10 @@ export const ENGINES = {
 // upLight/downLight in rpm, upFull/downFull as a fraction of the redline,
 // stall: full-demand launch rpm, decay: seconds the gearbox stays "awake" after a hard input.
 export const MODES = {
-   normal: { name: '일반 (부드럽게, 낮은 rpm)', upLight: 1250, upFull: 0.92, downLight: 850, downFull: 0.58,
-             stall: 2300, decay: 1.8, shift: [0.32, 0.12] },
-   sport:  { name: '스포츠 (높은 rpm)', upLight: 2100, upFull: 0.97, downLight: 1350, downFull: 0.7,
-             stall: 2700, decay: 5.0, shift: [0.2, 0.08] }
+   normal: { name: '일반', upLight: 2300, upFull: 0.95, downLight: 1500, downFull: 0.66,
+             stall: 2600, decay: 3.0, shift: [0.22, 0.09] },
+   sport:  { name: '스포츠 (높은 rpm)', upLight: 3200, upFull: 0.98, downLight: 2200, downFull: 0.76,
+             stall: 3000, decay: 6.0, shift: [0.16, 0.06] }
 };
 
 const TIRE_CIRCUMFERENCE = 2.08; // m, 235/45R18
@@ -112,12 +112,12 @@ export class Powertrain {
       const rate = (pedal - this.lastPedal) / Math.max(dt, 1e-3);
       this.lastPedal = pedal;
       this.pedalRate += (rate - this.pedalRate) * Math.min(1, dt / 0.08);
-      const fromPedal = Math.pow(pedal, 1.6);
-      const fromAccel = clamp((this.accel - 1.3) / 3.2, 0, 1);       // >~4.5 m/s^2 = flat out
-      const stab = this.pedalRate > 2.2 && pedal > 0.45 ? clamp(pedal + 0.25, 0, 1) : 0; // stabbing the pedal
+      const fromPedal = Math.pow(pedal, 0.75);                          // eager: half pedal is already ~60 %
+      const fromAccel = clamp((this.accel - 0.4) / 2.4, 0, 1);       // >~4.5 m/s^2 = flat out
+      const stab = this.pedalRate > 1.2 && pedal > 0.25 ? clamp(pedal + 0.25, 0, 1) : 0; // stabbing the pedal
       const want = Math.max(fromPedal, fromAccel, stab);
       const rise = want > this.demand;
-      this.demand += (want - this.demand) * Math.min(1, dt / (rise ? 0.12 : this.mode.decay));
+      this.demand += (want - this.demand) * Math.min(1, dt / (rise ? 0.07 : this.mode.decay));
 
       let target, load = pedal, tauUp, tauDown;
 
@@ -152,10 +152,10 @@ export class Powertrain {
             } else if (this.gear > 0 && now < downRpm) {
                // kickdown: drop straight to the lowest gear that stays below the upshift point
                // (at most 3 gears, landing at or below ~62% of the redline, 1st only below 25 km/h)
-               const ceiling = Math.min(upRpm * 0.9, e.redline * 0.62);
+               const ceiling = Math.min(upRpm * 0.92, e.redline * 0.8);
                const lowest = Math.abs(speedKph) < 25 ? 0 : 1;
                let g = this.gear;
-               while (g > lowest && this.gear - g < 3 && this.gearedRpm(speedKph, g - 1) < ceiling &&
+               while (g > lowest && this.gear - g < 4 && this.gearedRpm(speedKph, g - 1) < ceiling &&
                       this.gearedRpm(speedKph, g) < downRpm) g--;
                if (g !== this.gear) { this.gear = g; this.shiftTimer = 0; this.cooldown = 0.35; }
             }
@@ -164,7 +164,7 @@ export class Powertrain {
          const stall = e.idle + (Math.min(m.stall, e.redline * 0.45) - e.idle) * Math.pow(d, 1.3);
          const slip = lerp(e.idle, stall, clamp(1 - Math.abs(speedKph) / 35, 0, 1));
          target = Math.max(this.gearedRpm(speedKph, this.gear), d > 0.02 || pedal > 0.02 ? slip : e.idle);
-         tauUp = lerp(0.45, 0.07, Math.pow(d, 0.7));        // calm drivers rev slowly
+         tauUp = lerp(0.16, 0.05, Math.pow(d, 0.7));        // calm drivers rev slowly
          tauDown = this.shiftTimer > 0 ? 0.09 : 0.14;
          load = Math.max(pedal, d * 0.9);
          if (this.shiftTimer > 0) load *= 0.2;               // torque cut during upshift
