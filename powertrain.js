@@ -70,6 +70,7 @@ export class Powertrain {
       this.running = false;
       this.cranking = 0;
       this.flare = 0;
+      this.downBlend = 0;
       this.demand = 0;        // 0 gentle .. 1 flat out (with slow release)
       this.accel = 0;         // filtered vehicle acceleration, m/s^2
       this.lastSpeed = null;
@@ -142,7 +143,10 @@ export class Powertrain {
             this.gear = 0;
          } else {
             const upRpm = lerp(m.upLight, e.redline * m.upFull, Math.pow(d, 1.35));
-            const downRpm = lerp(m.downLight, e.redline * m.downFull, Math.pow(d, 1.2));
+            // off the pedal the box only drops a gear when the revs are almost down at idle,
+            // so slowing down never makes the engine jump up
+            const coasting = pedal < 0.02;
+            const downRpm = coasting ? e.idle + 250 : lerp(m.downLight, e.redline * m.downFull, Math.pow(d, 1.2));
             const now = this.gearedRpm(speedKph, this.gear);
             if (this.cooldown <= 0 && now > upRpm && this.gear < e.ratios.length - 1 &&
                 this.gearedRpm(speedKph, this.gear + 1) > m.downLight) {
@@ -155,9 +159,9 @@ export class Powertrain {
                const ceiling = Math.min(upRpm * 0.92, e.redline * 0.8);
                const lowest = Math.abs(speedKph) < 25 ? 0 : 1;
                let g = this.gear;
-               while (g > lowest && this.gear - g < 4 && this.gearedRpm(speedKph, g - 1) < ceiling &&
+               while (g > lowest && this.gear - g < (coasting ? 1 : 4) && this.gearedRpm(speedKph, g - 1) < ceiling &&
                       this.gearedRpm(speedKph, g) < downRpm) g--;
-               if (g !== this.gear) { this.gear = g; this.shiftTimer = 0; this.cooldown = 0.35; }
+               if (g !== this.gear) { this.gear = g; this.shiftTimer = 0; this.cooldown = 0.35; this.downBlend = 0.7; }
             }
          }
          // torque converter: gentle pull-away barely above idle, flat out flares to stall speed
@@ -165,6 +169,8 @@ export class Powertrain {
          const slip = lerp(e.idle, stall, clamp(1 - Math.abs(speedKph) / 35, 0, 1));
          target = Math.max(this.gearedRpm(speedKph, this.gear), d > 0.02 || pedal > 0.02 ? slip : e.idle);
          tauUp = lerp(0.16, 0.05, Math.pow(d, 0.7));        // calm drivers rev slowly
+         // after a downshift the revs glide up to the new gear instead of snapping
+         if (this.downBlend > 0) { this.downBlend -= dt; tauUp = Math.max(tauUp, pedal < 0.02 ? 0.45 : 0.28); }
          tauDown = this.shiftTimer > 0 ? 0.09 : 0.14;
          load = Math.max(pedal, d * 0.9);
          if (this.shiftTimer > 0) load *= 0.2;               // torque cut during upshift
